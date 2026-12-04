@@ -1,0 +1,57 @@
+# Codemagic build of the roothide and rootless packages (manual trigger).
+# Mirrors .github/workflows/build.yml; used when GitHub has no macOS runner.
+workflows:
+  nrmanager-debs:
+    name: NR Manager debs (roothide + rootless)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: 16.4
+      vars:
+        THEOS_COMMIT: 88506b2c22e9e07dd4ed055f23c9e398a117a2c7
+        THEOS_SDK_COMMIT: 0222fd5413cf4b9af096f37b4621afa2688572f7
+        CCSUPPORT_COMMIT: ec20c982b3f74f2f0500a83761363384e92a0ca3
+    scripts:
+      - name: Unit tests
+        script: python3 -m unittest discover -s tests -v
+      - name: Tools and pinned roothide Theos
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          brew install dpkg ldid make
+          THEOS="$CM_BUILD_DIR/theos"
+          echo "THEOS=$THEOS" >> "$CM_ENV"
+          git init -q "$THEOS"
+          git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
+          git -C "$THEOS" fetch --depth=1 origin "$THEOS_COMMIT"
+          git -C "$THEOS" checkout -q --detach FETCH_HEAD
+          git -C "$THEOS" submodule update --init --recursive --depth=1
+          git clone -q https://github.com/opa334/CCSupportTemplates.git /tmp/ccsupport
+          git -C /tmp/ccsupport checkout -q --detach "$CCSUPPORT_COMMIT"
+          (cd /tmp/ccsupport && export THEOS PATH="$(brew --prefix)/opt/make/libexec/gnubin:$THEOS/bin:$PATH" && chmod +x install.sh && ./install.sh)
+          git init -q /tmp/sdks
+          git -C /tmp/sdks remote add origin https://github.com/theos/sdks.git
+          git -C /tmp/sdks fetch --depth=1 origin "$THEOS_SDK_COMMIT"
+          git -C /tmp/sdks checkout -q --detach FETCH_HEAD
+      - name: Build roothide
+        script: |
+          set -euo pipefail
+          export PATH="$(brew --prefix)/opt/make/libexec/gnubin:$THEOS/bin:$PATH"
+          mkdir -p out
+          rm -rf .theos packages
+          unset SYSROOT
+          THEOS_PACKAGE_SCHEME=roothide FINALPACKAGE=1 make -k package
+          deb="$(ls packages/*.deb)"
+          bash scripts/ci-sanity.sh "$deb" roothide
+          cp "$deb" out/
+      - name: Build rootless
+        script: |
+          set -euo pipefail
+          export PATH="$(brew --prefix)/opt/make/libexec/gnubin:$THEOS/bin:$PATH"
+          rm -rf .theos packages
+          THEOS_PACKAGE_SCHEME=rootless FINALPACKAGE=1 make -k package SYSROOT=/tmp/sdks/iPhoneOS16.5.sdk
+          deb="$(ls packages/*.deb)"
+          bash scripts/ci-sanity.sh "$deb" rootless
+          cp "$deb" out/
+    artifacts:
+      - out/*.deb

@@ -96,35 +96,8 @@ jobs:
           shopt -s nullglob
           debs=(packages/*.deb)
           test "${#debs[@]}" -eq 1
-          deb="${debs[0]}"
-          dpkg-deb -f "$deb"
-          dpkg-deb -c "$deb"
-          work="$(mktemp -d)"
-          dpkg-deb -R "$deb" "$work"
-          test -x "$work/DEBIAN/postinst"
-          test -x "$work/DEBIAN/prerm"
-          sh -n "$work/DEBIAN/postinst"
-          sh -n "$work/DEBIAN/prerm"
-          root="$work"
-          [ "$THEOS_PACKAGE_SCHEME" = rootless ] && root="$work/var/jb"
-          plutil -lint "$root/Library/LaunchDaemons/com.doimty.nrmanager.maintenance.plist"
-          for binary in \
-            "$root/Library/ControlCenter/Bundles/NRManager.bundle/NRManager" \
-            "$root/Library/PreferenceBundles/NRManagerPrefs.bundle/NRManagerPrefs" \
-            "$root/usr/libexec/nrmanager-maintenance"; do
-            archs="$(lipo -archs "$binary")"
-            echo "$binary: $archs"
-            case " $archs " in *" arm64 "*) ;; *) echo "missing arm64" >&2; exit 1 ;; esac
-            case " $archs " in *" arm64e "*) ;; *) echo "missing arm64e" >&2; exit 1 ;; esac
-          done
-          # arm64e slices must carry the versioned ptrauth ABI (cpusubtype 0x80000002);
-          # an unversioned slice crashed iOS 15 processes in libobjc before.
-          python3 scripts/check-arm64e.py \
-            "$root/Library/ControlCenter/Bundles/NRManager.bundle/NRManager" \
-            "$root/Library/PreferenceBundles/NRManagerPrefs.bundle/NRManagerPrefs" \
-            "$root/usr/libexec/nrmanager-maintenance"
-          ldid -e "$root/usr/libexec/nrmanager-maintenance" | grep -q CommCenter
-          echo "deb=$(basename "$deb")" >> "$GITHUB_STEP_SUMMARY"
+          bash scripts/ci-sanity.sh "${debs[0]}" "$THEOS_PACKAGE_SCHEME"
+          echo "deb=$(basename "${debs[0]}")" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

@@ -173,8 +173,8 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 #pragma mark - Header
 
 @interface NRMHeaderCell ()
-@property (nonatomic, strong) UIImageView *icon;
-@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UIImageView *iconView;
+@property (nonatomic, strong) UILabel *headingLabel;
 @property (nonatomic, strong) UILabel *subtitleLabel;
 @property (nonatomic, strong) NRMChip *versionChip;
 @end
@@ -192,23 +192,23 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 }
 
 - (void)setupContent {
-    self.icon = [UIImageView new];
-    self.icon.image = [UIImage imageNamed:@"icon" inBundle:[NSBundle bundleForClass:self.class] compatibleWithTraitCollection:nil];
-    self.icon.layer.cornerRadius = 15.0;
-    self.icon.layer.cornerCurve = kCACornerCurveContinuous;
-    self.icon.clipsToBounds = YES;
-    self.titleLabel = NRMLabel(NRMFont(UIFontTextStyleTitle1, 26, UIFontWeightBold), UIColor.labelColor, 1);
+    self.iconView = [UIImageView new];
+    self.iconView.image = [UIImage imageNamed:@"icon" inBundle:[NSBundle bundleForClass:self.class] compatibleWithTraitCollection:nil];
+    self.iconView.layer.cornerRadius = 15.0;
+    self.iconView.layer.cornerCurve = kCACornerCurveContinuous;
+    self.iconView.clipsToBounds = YES;
+    self.headingLabel = NRMLabel(NRMFont(UIFontTextStyleTitle1, 26, UIFontWeightBold), UIColor.labelColor, 1);
     self.subtitleLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
     self.versionChip = [NRMChip new];
-    for (UIView *view in @[ self.icon, self.titleLabel, self.subtitleLabel, self.versionChip ]) {
+    for (UIView *view in @[ self.iconView, self.headingLabel, self.subtitleLabel, self.versionChip ]) {
         [self.contentView addSubview:view];
     }
 }
 
 - (void)reloadFromModel {
-    self.titleLabel.font = NRMFont(UIFontTextStyleTitle1, 26, UIFontWeightBold);
+    self.headingLabel.font = NRMFont(UIFontTextStyleTitle1, 26, UIFontWeightBold);
     self.subtitleLabel.font = NRMFootnoteFont();
-    self.titleLabel.text = @"NR Manager";
+    self.headingLabel.text = @"NR Manager";
     self.subtitleLabel.text = NRMLocalized(@"5G & 4G band control, per SIM");
     [self.versionChip setText:[@"v" stringByAppendingString:@NRM_VERSION] color:UIColor.systemIndigoColor filled:NO];
     [super reloadFromModel];
@@ -217,15 +217,15 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 - (void)layoutCardContent:(CGRect)bounds {
     CGRect content = self.contentView.bounds;
     CGFloat iconSize = 64.0;
-    self.icon.frame = CGRectMake(4.0, (content.size.height - iconSize) / 2.0, iconSize, iconSize);
-    CGFloat x = CGRectGetMaxX(self.icon.frame) + 14.0;
+    self.iconView.frame = CGRectMake(4.0, (content.size.height - iconSize) / 2.0, iconSize, iconSize);
+    CGFloat x = CGRectGetMaxX(self.iconView.frame) + 14.0;
     CGFloat width = content.size.width - x - 4.0;
-    CGFloat titleHeight = NRMLine(self.titleLabel.font);
+    CGFloat titleHeight = NRMLine(self.headingLabel.font);
     CGFloat subtitleHeight = NRMLine(self.subtitleLabel.font);
     CGSize chip = [NRMChip sizeForText:self.versionChip.label.text ?: @"v"];
     CGFloat total = titleHeight + 2 + subtitleHeight + 6 + chip.height;
     CGFloat y = (content.size.height - total) / 2.0;
-    self.titleLabel.frame = CGRectMake(x, y, width, titleHeight);
+    self.headingLabel.frame = CGRectMake(x, y, width, titleHeight);
     self.subtitleLabel.frame = CGRectMake(x, y + titleHeight + 2, width, subtitleHeight);
     self.versionChip.frame = CGRectMake(x, y + titleHeight + 2 + subtitleHeight + 6, chip.width, chip.height);
 }
@@ -356,7 +356,7 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 @end
 
 @interface NRMStatusCell ()
-@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UILabel *headingLabel;
 @property (nonatomic, strong) UIButton *refreshButton;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) NSMutableArray<NRMStatusRow *> *rows;
@@ -375,8 +375,8 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 }
 
 - (void)setupContent {
-    self.titleLabel = NRMLabel(NRMHeadlineFont(), UIColor.labelColor, 1);
-    [self.card addSubview:self.titleLabel];
+    self.headingLabel = NRMLabel(NRMHeadlineFont(), UIColor.labelColor, 1);
+    [self.card addSubview:self.headingLabel];
     self.refreshButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.refreshButton setImage:[UIImage systemImageNamed:@"arrow.clockwise"] forState:UIControlStateNormal];
     [self.refreshButton addTarget:self action:@selector(refresh) forControlEvents:UIControlEventTouchUpInside];
@@ -409,8 +409,8 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 - (void)reloadFromModel {
     id<NRMPageModel> model = self.model;
-    self.titleLabel.font = NRMHeadlineFont();
-    self.titleLabel.text = NRMLocalized(@"Live status");
+    self.headingLabel.font = NRMHeadlineFont();
+    self.headingLabel.text = NRMLocalized(@"Live status");
     if (!model.loaded || model.busy) [self.spinner startAnimating]; else [self.spinner stopAnimating];
     NSArray<NRMSIM *> *sims = model.sims;
     while (self.rows.count < MAX((NSUInteger)1, sims.count)) {
@@ -464,8 +464,8 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 - (void)layoutCardContent:(CGRect)bounds {
     CGFloat width = bounds.size.width - NRMPad * 2;
-    CGFloat titleHeight = NRMLine(self.titleLabel.font);
-    self.titleLabel.frame = CGRectMake(NRMPad, NRMPad, width - 60, titleHeight);
+    CGFloat titleHeight = NRMLine(self.headingLabel.font);
+    self.headingLabel.frame = CGRectMake(NRMPad, NRMPad, width - 60, titleHeight);
     self.refreshButton.frame = CGRectMake(bounds.size.width - NRMPad - 32, NRMPad + (titleHeight - 32) / 2.0, 32, 32);
     self.spinner.center = CGPointMake(CGRectGetMinX(self.refreshButton.frame) - 18, CGRectGetMidY(self.refreshButton.frame));
     CGFloat y = NRMPad + titleHeight + 10;
@@ -588,7 +588,7 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 @end
 
 @interface NRMBandGridCell ()
-@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UILabel *headingLabel;
 @property (nonatomic, strong) UILabel *countLabel;
 @property (nonatomic, strong) UIButton *allButton;
 @property (nonatomic, strong) UIButton *noneButton;
@@ -653,13 +653,13 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 }
 
 - (void)setupContent {
-    self.titleLabel = NRMLabel(NRMTitleFont(), UIColor.labelColor, 1);
+    self.headingLabel = NRMLabel(NRMTitleFont(), UIColor.labelColor, 1);
     self.countLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
     self.noteLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 0);
     self.emptyLabel = NRMLabel(NRMFootnoteFont(), UIColor.tertiaryLabelColor, 0);
     self.allButton = [self smallButton:NRMLocalized(@"All") action:@selector(selectAllTapped)];
     self.noneButton = [self smallButton:NRMLocalized(@"None") action:@selector(selectNoneTapped)];
-    for (UIView *view in @[ self.titleLabel, self.countLabel, self.noteLabel, self.emptyLabel, self.allButton, self.noneButton ]) {
+    for (UIView *view in @[ self.headingLabel, self.countLabel, self.noteLabel, self.emptyLabel, self.allButton, self.noneButton ]) {
         [self.card addSubview:view];
     }
     self.tiles = [NSMutableArray array];
@@ -690,12 +690,12 @@ static NSString *NRMSIMName(NRMSIM *sim) {
     NSSet *draft = [model draftForRAT:rat];
     BOOL editable = sim.present && sim.writable && !model.busy && sim.policy != NRMPolicyStateNeedsRecovery && !sim.readError;
 
-    self.titleLabel.font = NRMTitleFont();
+    self.headingLabel.font = NRMTitleFont();
     self.countLabel.font = NRMFootnoteFont();
     self.noteLabel.font = NRMFootnoteFont();
     self.emptyLabel.font = NRMFootnoteFont();
-    self.titleLabel.text = rat == NRMRATNR ? @"5G NR" : @"4G LTE";
-    self.titleLabel.textColor = accent;
+    self.headingLabel.text = rat == NRMRATNR ? @"5G NR" : @"4G LTE";
+    self.headingLabel.textColor = accent;
     NSUInteger selected = 0;
     for (NSNumber *band in self.domain) selected += [draft containsObject:band] ? 1 : 0;
     self.countLabel.text = [NSString stringWithFormat:NRMLocalized(@"%lu of %lu selected"),
@@ -750,7 +750,7 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 - (void)layoutCardContent:(CGRect)bounds {
     CGFloat width = bounds.size.width - NRMPad * 2;
-    CGFloat titleLine = NRMLine(self.titleLabel.font);
+    CGFloat titleLine = NRMLine(self.headingLabel.font);
     CGFloat countLine = NRMLine(self.countLabel.font);
     [self.allButton sizeToFit];
     [self.noneButton sizeToFit];
@@ -760,7 +760,7 @@ static NSString *NRMSIMName(NRMSIM *sim) {
     self.allButton.frame = CGRectMake(CGRectGetMinX(self.noneButton.frame) - 8 - self.allButton.bounds.size.width, NRMPad,
         self.allButton.bounds.size.width, buttonHeight);
     CGFloat labelWidth = CGRectGetMinX(self.allButton.frame) - NRMPad - 8;
-    self.titleLabel.frame = CGRectMake(NRMPad, NRMPad, labelWidth, titleLine);
+    self.headingLabel.frame = CGRectMake(NRMPad, NRMPad, labelWidth, titleLine);
     self.countLabel.frame = CGRectMake(NRMPad, NRMPad + titleLine + 2, labelWidth, countLine);
     CGFloat y = NRMPad + [NRMBandGridCell headerHeight] + 14;
     if (self.domain.count == 0) {
@@ -900,7 +900,7 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 #pragma mark - About
 
 @interface NRMAboutCell ()
-@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UILabel *headingLabel;
 @property (nonatomic, strong) UILabel *versionLabel;
 @property (nonatomic, strong) UIButton *linkButton;
 @property (nonatomic, strong) UILabel *noteLabel;
@@ -918,7 +918,7 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 }
 
 - (void)setupContent {
-    self.titleLabel = NRMLabel(NRMHeadlineFont(), UIColor.labelColor, 1);
+    self.headingLabel = NRMLabel(NRMHeadlineFont(), UIColor.labelColor, 1);
     self.versionLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
     self.versionLabel.textAlignment = NSTextAlignmentRight;
     self.noteLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 0);
@@ -928,7 +928,7 @@ static NSString *NRMSIMName(NRMSIM *sim) {
     self.linkButton.imageEdgeInsets = UIEdgeInsetsMake(0, 0, 0, 8);
     self.linkButton.titleEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 0);
     [self.linkButton addTarget:self action:@selector(openLink) forControlEvents:UIControlEventTouchUpInside];
-    for (UIView *view in @[ self.titleLabel, self.versionLabel, self.noteLabel, self.linkButton ]) {
+    for (UIView *view in @[ self.headingLabel, self.versionLabel, self.noteLabel, self.linkButton ]) {
         [self.card addSubview:view];
     }
 }
@@ -938,10 +938,10 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 }
 
 - (void)reloadFromModel {
-    self.titleLabel.font = NRMHeadlineFont();
+    self.headingLabel.font = NRMHeadlineFont();
     self.versionLabel.font = NRMFootnoteFont();
     self.noteLabel.font = NRMFootnoteFont();
-    self.titleLabel.text = NRMLocalized(@"About");
+    self.headingLabel.text = NRMLocalized(@"About");
     self.versionLabel.text = [NSString stringWithFormat:NRMLocalized(@"Version %@"), @NRM_VERSION];
     self.noteLabel.text = [NRMAboutCell note];
     self.linkButton.titleLabel.font = NRMBodyFont();
@@ -951,8 +951,8 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 - (void)layoutCardContent:(CGRect)bounds {
     CGFloat width = bounds.size.width - NRMPad * 2;
-    CGFloat line = NRMLine(self.titleLabel.font);
-    self.titleLabel.frame = CGRectMake(NRMPad, NRMPad, width / 2, line);
+    CGFloat line = NRMLine(self.headingLabel.font);
+    self.headingLabel.frame = CGRectMake(NRMPad, NRMPad, width / 2, line);
     self.versionLabel.frame = CGRectMake(NRMPad + width / 2, NRMPad, width / 2, line);
     CGFloat y = NRMPad + line + 10;
     CGFloat linkHeight = MAX(32.0, NRMLine(NRMBodyFont()) + 8);
