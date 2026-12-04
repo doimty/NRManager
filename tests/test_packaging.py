@@ -67,7 +67,7 @@ class ScriptBehaviour(unittest.TestCase):
     def run_script(self, name, action):
         text = finalize.render(ROOT / "package-actions", "rootless")[name]
         text = text.replace("SCHEME_PREFIX='/var/jb'", f"SCHEME_PREFIX='{self.root}'")
-        text = text.replace("RESTORE_WAIT_SECONDS=150", "RESTORE_WAIT_SECONDS=2")
+        text = text.replace("RESTORE_WAIT_SECONDS=40", "RESTORE_WAIT_SECONDS=2")
         script = self.root / name
         script.write_text(text)
         env = dict(os.environ, PATH="/usr/bin:/bin")

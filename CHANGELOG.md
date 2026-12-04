@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.2
+
+- Fix: no button on the Settings page responded (Preferences switched off interaction on the static rows hosting the controls).
+  修复：设置页所有按钮按不动。
+- Fix: tapping the Control Center tile made its icon flash; a tap now only refreshes the reading.
+  修复：点控制中心磁贴图标闪烁。
+- Uninstall waits at most 40 s for the restore instead of 150 s.
+  卸载时等待恢复最多 40 秒（原 150 秒）。
+
 ## 2.0.1
 
 - UI: Settings page redesigned in frosted glass (blurred cards over a soft adaptive gradient, tinted-glass band tiles, glass capsule buttons, sliding SIM selector, glowing status dots); 5G NR / 4G LTE / About cards fold and unfold (LTE and About start folded; fold state remembered). Control Center tile uses the same indigo accent.

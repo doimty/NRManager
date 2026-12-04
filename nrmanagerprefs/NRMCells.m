@@ -1,12 +1,16 @@
 #import "NRMCells.h"
 
+@interface PSTableCell (NRMCellEnabled)
+- (void)setCellEnabled:(BOOL)enabled;
+@end
+
 #import <QuartzCore/QuartzCore.h>
 
 #import "../Shared/NRMCore.h"
 #import "../Shared/NRMServing.h"
 
 #ifndef NRM_VERSION
-#define NRM_VERSION "2.0.1"
+#define NRM_VERSION "2.0.2"
 #endif
 
 // Spacing scale: 8 / 12 / 16 / 20. Radii: card 22, inner element 12, capsules
@@ -525,8 +529,22 @@ static CGFloat NRMChipHeight(void) {
     }
 }
 
+// Preferences treats these rows as static text and may switch the cell's
+// interaction off (setCellEnabled: / userInteractionEnabled), which swallowed
+// every tap on the controls inside the card in 2.0.1. These rows always host
+// live controls, so interaction stays on.
+- (void)setUserInteractionEnabled:(BOOL)enabled {
+    [super setUserInteractionEnabled:YES];
+}
+
+- (void)setCellEnabled:(BOOL)enabled {
+    [super setCellEnabled:YES];
+    if (!self.contentView.userInteractionEnabled) self.contentView.userInteractionEnabled = YES;
+}
+
 - (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier {
     [super refreshCellContentsWithSpecifier:specifier];
+    if (!self.contentView.userInteractionEnabled) self.contentView.userInteractionEnabled = YES;
     self.kind = [specifier propertyForKey:@"id"] ?: self.kind;
     if (specifier.target) self.model = specifier.target;
     [self clearSystemBackground];

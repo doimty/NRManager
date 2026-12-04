@@ -78,6 +78,7 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
                                                                 edit:Nil];
             [row setProperty:section[0] forKey:@"id"];
             [row setProperty:section[1] forKey:@"cellClass"];
+            [row setProperty:@YES forKey:@"enabled"];
             [specifiers addObject:row];
         }
         _specifiers = specifiers;

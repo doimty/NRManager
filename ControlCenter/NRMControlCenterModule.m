@@ -170,9 +170,11 @@ static UIColor *NRMTileAccent(void) {
     self.lastText = text;
 }
 
+// Read-only tile: a tap only refreshes the reading. It keeps the current glyph
+// and selection (swapping to a placeholder glyph made the icon flash), and puts
+// the lit state straight back if the button toggled it.
 - (void)buttonTapped:(id)button forEvent:(UIEvent *)event {
-    self.glyphImage = NRMSymbolGlyph(UIColor.whiteColor);
-    self.selectedGlyphImage = NRMSymbolGlyph(NRMTileAccent());
+    [self render];
     [self refresh];
 }
 
