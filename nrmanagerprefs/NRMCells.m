@@ -6,27 +6,53 @@
 #import "../Shared/NRMServing.h"
 
 #ifndef NRM_VERSION
-#define NRM_VERSION "2.0.0"
+#define NRM_VERSION "2.0.1"
 #endif
 
+// Spacing scale: 8 / 12 / 16 / 20. Radii: card 22, inner element 12, capsules
+// are half their height.
+static const CGFloat NRMSpaceS = 8.0;
+static const CGFloat NRMSpaceM = 12.0;
 static const CGFloat NRMPad = 16.0;
-static const CGFloat NRMCardRadius = 18.0;
+static const CGFloat NRMSpaceL = 20.0;
+static const CGFloat NRMCardRadius = 22.0;
+static const CGFloat NRMInnerRadius = 12.0;
+static const CGFloat NRMCardInsetX = 2.0;  // room for the soft shadow inside the row
+static const CGFloat NRMCardInsetY = 5.0;
 static const CGFloat NRMTileSpacing = 8.0;
-static const CGFloat NRMTileMinWidth = 70.0;
+static const CGFloat NRMTileMinWidth = 64.0;
 
-#pragma mark - Style helpers
+#pragma mark - Fonts (cached per content size category)
 
 static UIFont *NRMFont(UIFontTextStyle style, CGFloat size, UIFontWeight weight) {
-    UIFont *base = [UIFont systemFontOfSize:size weight:weight];
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:base];
+    static NSMutableDictionary<NSString *, UIFont *> *cache;
+    static NSString *cachedCategory;
+    NSString *category = UIApplication.sharedApplication.preferredContentSizeCategory ?: UIContentSizeCategoryLarge;
+    if (!cache) cache = [NSMutableDictionary dictionary];
+    if (!cachedCategory || ![cachedCategory isEqualToString:category]) {
+        [cache removeAllObjects];
+        cachedCategory = [category copy];
+    }
+    NSString *key = [NSString stringWithFormat:@"%@|%.1f|%.3f", style, size, (double)weight];
+    UIFont *font = cache[key];
+    if (!font) {
+        UITraitCollection *traits = [UITraitCollection traitCollectionWithPreferredContentSizeCategory:category];
+        UIFont *base = [UIFont systemFontOfSize:size weight:weight];
+        font = [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:base compatibleWithTraitCollection:traits];
+        cache[key] = font;
+    }
+    return font;
 }
 
-static UIFont *NRMTitleFont(void) { return NRMFont(UIFontTextStyleTitle3, 20, UIFontWeightBold); }
-static UIFont *NRMHeadlineFont(void) { return NRMFont(UIFontTextStyleHeadline, 17, UIFontWeightSemibold); }
-static UIFont *NRMBodyFont(void) { return NRMFont(UIFontTextStyleBody, 16, UIFontWeightMedium); }
+static UIFont *NRMHeroFont(void) { return NRMFont(UIFontTextStyleTitle1, 24, UIFontWeightBold); }
+static UIFont *NRMTitleFont(void) { return NRMFont(UIFontTextStyleHeadline, 17, UIFontWeightSemibold); }
+static UIFont *NRMBodyFont(void) { return NRMFont(UIFontTextStyleSubheadline, 15, UIFontWeightMedium); }
+static UIFont *NRMButtonFont(void) { return NRMFont(UIFontTextStyleBody, 16, UIFontWeightSemibold); }
 static UIFont *NRMFootnoteFont(void) { return NRMFont(UIFontTextStyleFootnote, 13, UIFontWeightRegular); }
 static UIFont *NRMChipFont(void) { return NRMFont(UIFontTextStyleCaption1, 12, UIFontWeightSemibold); }
-static UIFont *NRMHintFont(void) { return NRMFont(UIFontTextStyleCaption2, 11, UIFontWeightMedium); }
+static UIFont *NRMTileFont(void) { return NRMFont(UIFontTextStyleSubheadline, 15, UIFontWeightSemibold); }
+static UIFont *NRMTileOnFont(void) { return NRMFont(UIFontTextStyleSubheadline, 15, UIFontWeightBold); }
+static UIFont *NRMHintFont(void) { return NRMFont(UIFontTextStyleCaption2, 10, UIFontWeightRegular); }
 
 static CGFloat NRMLine(UIFont *font) {
     return ceil(font.lineHeight);
@@ -40,6 +66,81 @@ static CGFloat NRMTextHeight(NSString *text, UIFont *font, CGFloat width) {
     return ceil(rect.size.height);
 }
 
+static CGFloat NRMTextWidth(NSString *text, UIFont *font) {
+    if (text.length == 0) return 0;
+    return ceil([text sizeWithAttributes:@{ NSFontAttributeName: font }].width);
+}
+
+#pragma mark - Colors
+
+static UIColor *NRMDynamic(UIColor *light, UIColor *dark) {
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? dark : light;
+    }];
+}
+
+static UIColor *NRMAccent(void) {
+    return UIColor.systemIndigoColor;
+}
+
+/// Fill of an unselected glass element (tile, capsule, track).
+static UIColor *NRMGlassFill(void) {
+    static UIColor *color;
+    if (!color) color = NRMDynamic([UIColor colorWithWhite:1.0 alpha:0.50], [UIColor colorWithWhite:1.0 alpha:0.08]);
+    return color;
+}
+
+/// Hairline edge of an unselected glass element.
+static UIColor *NRMGlassEdge(void) {
+    static UIColor *color;
+    if (!color) color = NRMDynamic([UIColor colorWithWhite:0.0 alpha:0.07], [UIColor colorWithWhite:1.0 alpha:0.12]);
+    return color;
+}
+
+/// Hairline edge of a card: a faint specular rim.
+static UIColor *NRMCardEdge(void) {
+    static UIColor *color;
+    if (!color) color = NRMDynamic([UIColor colorWithWhite:1.0 alpha:0.55], [UIColor colorWithWhite:1.0 alpha:0.12]);
+    return color;
+}
+
+static CGFloat NRMHairline(void) {
+    static CGFloat width;
+    if (width == 0) width = MAX(0.5, MIN(1.0, 2.0 / MAX(UIScreen.mainScreen.scale, 1.0)));
+    return width;
+}
+
+static BOOL NRMIsDark(UITraitCollection *traits) {
+    return traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+}
+
+// A macro, not a function: the resolved UIColor must outlive the CGColor read
+// from it, so it stays a temporary of the caller's full expression.
+#define NRMCG(color, traits) ([(color) resolvedColorWithTraitCollection:(traits)].CGColor)
+
+/// Tinted glass: the tint at low alpha over the blur, with a tinted hairline.
+static void NRMStyleTinted(UIView *view, UIColor *tint, UITraitCollection *traits) {
+    CGFloat fill = NRMIsDark(traits) ? 0.26 : 0.18;
+    view.backgroundColor = [[tint resolvedColorWithTraitCollection:traits] colorWithAlphaComponent:fill];
+    view.layer.borderWidth = NRMHairline();
+    view.layer.borderColor = [[tint resolvedColorWithTraitCollection:traits] colorWithAlphaComponent:0.50].CGColor;
+}
+
+static void NRMStyleGlass(UIView *view, UITraitCollection *traits) {
+    view.backgroundColor = NRMGlassFill();
+    view.layer.borderWidth = NRMHairline();
+    view.layer.borderColor = NRMCG(NRMGlassEdge(), traits);
+}
+
+#pragma mark - Geometry helpers (frames only; safe with transforms)
+
+static void NRMPlace(UIView *view, CGRect frame) {
+    CGRect bounds = CGRectMake(0, 0, frame.size.width, frame.size.height);
+    CGPoint center = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
+    if (!CGSizeEqualToSize(view.bounds.size, bounds.size)) view.bounds = bounds;
+    if (!CGPointEqualToPoint(view.center, center)) view.center = center;
+}
+
 static UILabel *NRMLabel(UIFont *font, UIColor *color, NSInteger lines) {
     UILabel *label = [UILabel new];
     label.font = font;
@@ -47,11 +148,8 @@ static UILabel *NRMLabel(UIFont *font, UIColor *color, NSInteger lines) {
     label.numberOfLines = lines;
     label.adjustsFontForContentSizeCategory = NO; // fonts are re-read on every reload
     label.backgroundColor = UIColor.clearColor;
+    label.userInteractionEnabled = NO;
     return label;
-}
-
-static UIColor *NRMAccentForRAT(NRMRAT rat) {
-    return rat == NRMRATNR ? UIColor.systemIndigoColor : UIColor.systemBlueColor;
 }
 
 static NSString *NRMSIMName(NRMSIM *sim) {
@@ -59,10 +157,209 @@ static NSString *NRMSIMName(NRMSIM *sim) {
     return sim.carrierName.length ? [NSString stringWithFormat:@"%@ · %@", slot, sim.carrierName] : slot;
 }
 
-/// A rounded "chip": tinted capsule with a short label.
+static UIImage *NRMSymbol(NSString *name, CGFloat size, UIImageSymbolWeight weight) {
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:size weight:weight];
+    return [UIImage systemImageNamed:name withConfiguration:config];
+}
+
+static CGFloat NRMCapsuleHeight(void) {
+    return MAX(26.0, NRMLine(NRMChipFont()) + 10.0);
+}
+
+static CGFloat NRMChipHeight(void) {
+    return NRMLine(NRMChipFont()) + 6.0;
+}
+
+#pragma mark - Backdrop
+
+@interface NRMBackdropView ()
+@property (nonatomic, strong) CAGradientLayer *base;
+@property (nonatomic, strong) CAGradientLayer *glowA;
+@property (nonatomic, strong) CAGradientLayer *glowB;
+@end
+
+@implementation NRMBackdropView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        _base = [CAGradientLayer layer];
+        _base.startPoint = CGPointMake(0.0, 0.0);
+        _base.endPoint = CGPointMake(1.0, 1.0);
+        _glowA = [CAGradientLayer layer];
+        _glowB = [CAGradientLayer layer];
+        for (CAGradientLayer *glow in @[ _glowA, _glowB ]) {
+            glow.type = kCAGradientLayerRadial;
+            glow.startPoint = CGPointMake(0.5, 0.5);
+            glow.endPoint = CGPointMake(1.0, 1.0);
+        }
+        [self.layer addSublayer:_base];
+        [self.layer addSublayer:_glowA];
+        [self.layer addSublayer:_glowB];
+        [self applyColors];
+    }
+    return self;
+}
+
+- (void)applyColors {
+    BOOL dark = NRMIsDark(self.traitCollection);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (dark) {
+        self.base.colors = @[ (id)[UIColor colorWithRed:0.07 green:0.07 blue:0.10 alpha:1].CGColor,
+                              (id)[UIColor colorWithRed:0.05 green:0.05 blue:0.08 alpha:1].CGColor,
+                              (id)[UIColor colorWithRed:0.03 green:0.05 blue:0.06 alpha:1].CGColor ];
+    } else {
+        self.base.colors = @[ (id)[UIColor colorWithRed:0.93 green:0.94 blue:0.99 alpha:1].CGColor,
+                              (id)[UIColor colorWithRed:0.96 green:0.95 blue:0.98 alpha:1].CGColor,
+                              (id)[UIColor colorWithRed:0.94 green:0.97 blue:0.97 alpha:1].CGColor ];
+    }
+    UIColor *indigo = [UIColor.systemIndigoColor resolvedColorWithTraitCollection:self.traitCollection];
+    UIColor *teal = [UIColor.systemTealColor resolvedColorWithTraitCollection:self.traitCollection];
+    self.glowA.colors = @[ (id)[indigo colorWithAlphaComponent:dark ? 0.20 : 0.16].CGColor,
+                           (id)[indigo colorWithAlphaComponent:0.0].CGColor ];
+    self.glowB.colors = @[ (id)[teal colorWithAlphaComponent:dark ? 0.10 : 0.12].CGColor,
+                           (id)[teal colorWithAlphaComponent:0.0].CGColor ];
+    [CATransaction commit];
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    [self applyColors];
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (self.window) [self applyColors];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGRect bounds = self.bounds;
+    CGFloat w = bounds.size.width;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.base.frame = bounds;
+    CGFloat a = w * 1.4;
+    self.glowA.frame = CGRectMake(w * 0.85 - a / 2.0, bounds.size.height * 0.08 - a / 2.0, a, a);
+    CGFloat b = w * 1.2;
+    self.glowB.frame = CGRectMake(w * 0.05 - b / 2.0, bounds.size.height * 0.62 - b / 2.0, b, b);
+    [CATransaction commit];
+}
+
+@end
+
+#pragma mark - Pressable control (scale 0.97 + light haptic)
+
+@interface NRMPressable : UIControl
+@property (nonatomic, assign) CGFloat restingAlpha;
+@end
+
+@implementation NRMPressable
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _restingAlpha = 1.0;
+        self.isAccessibilityElement = YES;
+        self.accessibilityTraits = UIAccessibilityTraitButton;
+        [self addTarget:self action:@selector(nrmTapFeedback) forControlEvents:UIControlEventTouchUpInside];
+    }
+    return self;
+}
+
+- (void)nrmTapFeedback {
+    UIImpactFeedbackGenerator *generator = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [generator impactOccurred];
+}
+
+- (void)setHighlighted:(BOOL)highlighted {
+    BOOL changed = highlighted != self.highlighted;
+    [super setHighlighted:highlighted];
+    if (!changed) return;
+    [UIView animateWithDuration:highlighted ? 0.12 : 0.28 delay:0
+         usingSpringWithDamping:highlighted ? 1.0 : 0.6 initialSpringVelocity:0
+                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        self.transform = highlighted ? CGAffineTransformMakeScale(0.97, 0.97) : CGAffineTransformIdentity;
+        self.alpha = highlighted ? self.restingAlpha * 0.85 : self.restingAlpha;
+    } completion:nil];
+}
+
+- (void)setRestingAlpha:(CGFloat)restingAlpha {
+    _restingAlpha = restingAlpha;
+    if (!self.highlighted && self.alpha != restingAlpha) self.alpha = restingAlpha;
+}
+
+@end
+
+/// Glass capsule button with a centered title and an optional spinner.
+@interface NRMGlassButton : NRMPressable
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UIActivityIndicatorView *spinner;
+- (void)setTitle:(NSString *)title font:(UIFont *)font tint:(UIColor *)tint
+        prominent:(BOOL)prominent enabled:(BOOL)enabled height:(CGFloat)height traits:(UITraitCollection *)traits;
+@end
+
+@implementation NRMGlassButton
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _titleLabel = NRMLabel(NRMButtonFont(), UIColor.labelColor, 1);
+        _titleLabel.textAlignment = NSTextAlignmentCenter;
+        _titleLabel.adjustsFontSizeToFitWidth = YES;
+        _titleLabel.minimumScaleFactor = 0.7;
+        [self addSubview:_titleLabel];
+        _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+        _spinner.hidesWhenStopped = YES;
+        [self addSubview:_spinner];
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    return self;
+}
+
+- (void)setTitle:(NSString *)title font:(UIFont *)font tint:(UIColor *)tint
+        prominent:(BOOL)prominent enabled:(BOOL)enabled height:(CGFloat)height traits:(UITraitCollection *)traits {
+    self.titleLabel.font = font;
+    self.titleLabel.text = title;
+    self.accessibilityLabel = title;
+    self.layer.cornerRadius = height / 2.0;
+    if (enabled && tint) {
+        if (prominent) {
+            NRMStyleTinted(self, tint, traits);
+        } else {
+            UIColor *resolved = [tint resolvedColorWithTraitCollection:traits];
+            self.backgroundColor = [resolved colorWithAlphaComponent:NRMIsDark(traits) ? 0.14 : 0.09];
+            self.layer.borderWidth = NRMHairline();
+            self.layer.borderColor = [resolved colorWithAlphaComponent:0.30].CGColor;
+        }
+        self.titleLabel.textColor = tint;
+    } else {
+        NRMStyleGlass(self, traits);
+        self.titleLabel.textColor = enabled ? NRMAccent() : UIColor.tertiaryLabelColor;
+    }
+    self.spinner.color = tint ?: UIColor.secondaryLabelColor;
+    self.enabled = enabled;
+    self.accessibilityTraits = enabled ? UIAccessibilityTraitButton : (UIAccessibilityTraitButton | UIAccessibilityTraitNotEnabled);
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGRect bounds = self.bounds;
+    NRMPlace(self.titleLabel, CGRectInset(bounds, MIN(NRMSpaceM, bounds.size.width / 4.0), 0));
+    self.spinner.center = CGPointMake(bounds.size.width - bounds.size.height / 2.0 - 4.0, bounds.size.height / 2.0);
+}
+
+@end
+
+#pragma mark - Chip and status dot
+
+/// A small tinted glass capsule with a short label.
 @interface NRMChip : UIView
 @property (nonatomic, strong) UILabel *label;
-- (void)setText:(NSString *)text color:(UIColor *)color filled:(BOOL)filled;
+- (void)setText:(NSString *)text color:(UIColor *)color traits:(UITraitCollection *)traits;
 + (CGSize)sizeForText:(NSString *)text;
 @end
 
@@ -74,23 +371,50 @@ static NSString *NRMSIMName(NRMSIM *sim) {
         _label.textAlignment = NSTextAlignmentCenter;
         [self addSubview:_label];
         self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.userInteractionEnabled = NO;
     }
     return self;
 }
-- (void)setText:(NSString *)text color:(UIColor *)color filled:(BOOL)filled {
+- (void)setText:(NSString *)text color:(UIColor *)color traits:(UITraitCollection *)traits {
     self.label.font = NRMChipFont();
     self.label.text = text;
-    self.label.textColor = filled ? UIColor.whiteColor : color;
-    self.backgroundColor = filled ? color : [color colorWithAlphaComponent:0.16];
+    self.label.textColor = color;
+    UIColor *resolved = [color resolvedColorWithTraitCollection:traits];
+    self.backgroundColor = [resolved colorWithAlphaComponent:NRMIsDark(traits) ? 0.18 : 0.12];
+    self.layer.borderWidth = NRMHairline();
+    self.layer.borderColor = [resolved colorWithAlphaComponent:0.30].CGColor;
+    self.layer.cornerRadius = NRMChipHeight() / 2.0;
 }
 + (CGSize)sizeForText:(NSString *)text {
-    CGSize size = [text sizeWithAttributes:@{ NSFontAttributeName: NRMChipFont() }];
-    return CGSizeMake(ceil(size.width) + 16.0, NRMLine(NRMChipFont()) + 8.0);
+    return CGSizeMake(NRMTextWidth(text, NRMChipFont()) + 16.0, NRMChipHeight());
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    self.layer.cornerRadius = self.bounds.size.height / 2.0;
-    self.label.frame = CGRectInset(self.bounds, 6.0, 0);
+    NRMPlace(self.label, CGRectInset(self.bounds, 6.0, 0));
+}
+@end
+
+/// An 8 pt dot with a soft glow of its own color.
+@interface NRMGlowDot : UIView
+- (void)setGlowColor:(UIColor *)color traits:(UITraitCollection *)traits;
+@end
+
+@implementation NRMGlowDot
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        self.layer.cornerRadius = 4.0;
+        self.layer.shadowOffset = CGSizeZero;
+        self.layer.shadowRadius = 4.0;
+        self.layer.shadowOpacity = 0.9;
+        self.layer.shadowPath = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 8, 8)].CGPath;
+    }
+    return self;
+}
+- (void)setGlowColor:(UIColor *)color traits:(UITraitCollection *)traits {
+    self.backgroundColor = color;
+    self.layer.shadowColor = NRMCG(color, traits);
 }
 @end
 
@@ -99,27 +423,52 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 @interface NRMCardCell ()
 @property (nonatomic, assign) BOOL nrmInLayout;
 @property (nonatomic, assign) BOOL nrmClearedConfiguration;
+@property (nonatomic, strong) UIView *shadowView;
+@property (nonatomic, strong) UIVisualEffectView *glassView;
+@property (nonatomic, strong) UIView *tintView;
+@property (nonatomic, assign) CGSize shadowSize;
 @end
 
 @implementation NRMCardCell
 
-+ (CGFloat)heightForKind:(NSString *)kind width:(CGFloat)width model:(id<NRMPageModel>)model {
+/// Height of the card itself for a given card width; 0 hides the row.
++ (CGFloat)cardHeightForKind:(NSString *)kind cardWidth:(CGFloat)cardWidth model:(id<NRMPageModel>)model {
     return 44.0;
+}
+
++ (CGFloat)heightForKind:(NSString *)kind width:(CGFloat)width model:(id<NRMPageModel>)model {
+    CGFloat card = [self cardHeightForKind:kind cardWidth:width - NRMCardInsetX * 2 model:model];
+    return card > 0 ? card + NRMCardInsetY * 2 : 0.0;
 }
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier specifier:(PSSpecifier *)specifier {
     self = [super initWithStyle:UITableViewCellStyleDefault reuseIdentifier:reuseIdentifier specifier:specifier];
     if (self) {
         self.selectionStyle = UITableViewCellSelectionStyleNone;
+        _shadowView = [UIView new];
+        _shadowView.backgroundColor = UIColor.clearColor;
+        _shadowView.layer.shadowColor = UIColor.blackColor.CGColor;
+        _shadowView.layer.shadowOffset = CGSizeMake(0, 2);
+        _shadowView.layer.shadowRadius = 6.0;
+        _glassView = [[UIVisualEffectView alloc] initWithEffect:
+            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial]];
+        _glassView.layer.cornerRadius = NRMCardRadius;
+        _glassView.layer.cornerCurve = kCACornerCurveContinuous;
+        _glassView.clipsToBounds = YES;
+        _tintView = [UIView new];
+        _tintView.userInteractionEnabled = NO;
         _card = [UIView new];
-        _card.layer.cornerRadius = NRMCardRadius;
-        _card.layer.cornerCurve = kCACornerCurveContinuous;
-        _card.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
-        [self.contentView addSubview:_card];
+        _card.backgroundColor = UIColor.clearColor;
+        _card.clipsToBounds = YES;
+        [_glassView.contentView addSubview:_tintView];
+        [_glassView.contentView addSubview:_card];
+        [_shadowView addSubview:_glassView];
+        [self.contentView addSubview:_shadowView];
         _kind = [specifier propertyForKey:@"id"] ?: @"";
         _model = specifier.target;
         [self setupContent];
         [self clearSystemBackground];
+        [self applyGlass];
     }
     return self;
 }
@@ -128,13 +477,18 @@ static NSString *NRMSIMName(NRMSIM *sim) {
     return YES;
 }
 
+/// Tint washed over the card (banner); nil for plain glass.
+- (UIColor *)cardTint {
+    return nil;
+}
+
 - (void)setupContent {
 }
 
 // Idempotent: every assignment is skipped when the value is already in place.
 // Assigning backgroundConfiguration / backgroundView marks the cell for layout,
 // so doing it unconditionally from layoutSubviews spun Settings' main thread
-// in an endless layout pass (2.0.0 hang on open).
+// in an endless layout pass (2.0.0 hang on open). Never call this from layout.
 - (void)clearSystemBackground {
     if (![self.backgroundColor isEqual:UIColor.clearColor]) self.backgroundColor = UIColor.clearColor;
     if (![self.contentView.backgroundColor isEqual:UIColor.clearColor]) self.contentView.backgroundColor = UIColor.clearColor;
@@ -152,6 +506,25 @@ static NSString *NRMSIMName(NRMSIM *sim) {
     if (self.accessoryType != UITableViewCellAccessoryNone) self.accessoryType = UITableViewCellAccessoryNone;
 }
 
+/// Trait-dependent card colors. Called from reload and trait changes only.
+- (void)applyGlass {
+    UITraitCollection *traits = self.traitCollection;
+    BOOL dark = NRMIsDark(traits);
+    BOOL hide = ![self drawsCard];
+    if (self.shadowView.hidden != hide) self.shadowView.hidden = hide;
+    self.shadowView.layer.shadowOpacity = dark ? 0.28 : 0.06;
+    UIColor *tint = [self cardTint];
+    self.glassView.layer.borderWidth = NRMHairline();
+    if (tint) {
+        UIColor *resolved = [tint resolvedColorWithTraitCollection:traits];
+        self.glassView.layer.borderColor = [resolved colorWithAlphaComponent:0.45].CGColor;
+        self.tintView.backgroundColor = [resolved colorWithAlphaComponent:dark ? 0.12 : 0.08];
+    } else {
+        self.glassView.layer.borderColor = NRMCG(NRMCardEdge(), traits);
+        self.tintView.backgroundColor = UIColor.clearColor;
+    }
+}
+
 - (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier {
     [super refreshCellContentsWithSpecifier:specifier];
     self.kind = [specifier propertyForKey:@"id"] ?: self.kind;
@@ -161,6 +534,7 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 }
 
 - (void)reloadFromModel {
+    [self applyGlass];
     [self setNeedsLayout];
 }
 
@@ -168,10 +542,22 @@ static NSString *NRMSIMName(NRMSIM *sim) {
     [super layoutSubviews];
     if (self.nrmInLayout) return;
     self.nrmInLayout = YES;
-    BOOL hide = ![self drawsCard];
-    if (self.card.hidden != hide) self.card.hidden = hide;
-    if (!CGRectEqualToRect(self.card.frame, self.contentView.bounds)) self.card.frame = self.contentView.bounds;
-    [self layoutCardContent:self.card.bounds];
+    CGRect bounds = self.contentView.bounds;
+    CGRect cardFrame = CGRectMake(NRMCardInsetX, NRMCardInsetY,
+        MAX(0.0, bounds.size.width - NRMCardInsetX * 2), MAX(0.0, bounds.size.height - NRMCardInsetY * 2));
+    NRMPlace(self.shadowView, cardFrame);
+    CGRect inner = CGRectMake(0, 0, cardFrame.size.width, cardFrame.size.height);
+    NRMPlace(self.glassView, inner);
+    NRMPlace(self.tintView, inner);
+    NRMPlace(self.card, inner);
+    if (!CGSizeEqualToSize(self.shadowSize, inner.size)) {
+        self.shadowSize = inner.size;
+        self.shadowView.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:inner cornerRadius:NRMCardRadius].CGPath;
+    }
+    [self layoutCardContent:[self drawsCard] ? self.card.bounds : bounds];
+    if (self.window && bounds.size.width > 0) {
+        [self.model cellDidLayoutWithContentWidth:bounds.size.width];
+    }
     self.nrmInLayout = NO;
 }
 
@@ -185,9 +571,46 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 @end
 
+#pragma mark - Collapsible header (shared by the band grids and About)
+
+/// Title row of a foldable card: tapping anywhere on it folds the card.
+@interface NRMFoldHeader : UIControl
+@property (nonatomic, strong) UIImageView *chevron;
+- (void)setCollapsed:(BOOL)collapsed animated:(BOOL)animated;
+@end
+
+@implementation NRMFoldHeader
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _chevron = [[UIImageView alloc] initWithImage:NRMSymbol(@"chevron.down", 13, UIImageSymbolWeightSemibold)];
+        _chevron.tintColor = UIColor.tertiaryLabelColor;
+        _chevron.contentMode = UIViewContentModeCenter;
+        _chevron.userInteractionEnabled = NO;
+        [self addSubview:_chevron];
+        self.isAccessibilityElement = YES;
+        self.accessibilityTraits = UIAccessibilityTraitButton | UIAccessibilityTraitHeader;
+    }
+    return self;
+}
+- (void)setCollapsed:(BOOL)collapsed animated:(BOOL)animated {
+    CGAffineTransform transform = collapsed ? CGAffineTransformMakeRotation((CGFloat)-M_PI_2) : CGAffineTransformIdentity;
+    self.accessibilityValue = collapsed ? NRMLocalized(@"Collapsed") : NRMLocalized(@"Expanded");
+    if (!animated) {
+        self.chevron.transform = transform;
+        return;
+    }
+    [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0
+                        options:UIViewAnimationOptionBeginFromCurrentState animations:^{
+        self.chevron.transform = transform;
+    } completion:nil];
+}
+@end
+
 #pragma mark - Header
 
 @interface NRMHeaderCell ()
+@property (nonatomic, strong) UIView *iconShadow;
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *headingLabel;
 @property (nonatomic, strong) UILabel *subtitleLabel;
@@ -196,10 +619,14 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 @implementation NRMHeaderCell
 
+static const CGFloat NRMIconSize = 56.0;
+
++ (CGFloat)textBlockHeight {
+    return NRMLine(NRMHeroFont()) + 2 + NRMLine(NRMFootnoteFont()) + NRMSpaceS + NRMChipHeight();
+}
+
 + (CGFloat)heightForKind:(NSString *)kind width:(CGFloat)width model:(id<NRMPageModel>)model {
-    CGFloat text = NRMLine(NRMFont(UIFontTextStyleTitle1, 26, UIFontWeightBold)) + 2 +
-        NRMLine(NRMFootnoteFont()) + 6 + [NRMChip sizeForText:@"v2"].height;
-    return MAX(64.0, text) + 20.0;
+    return MAX(NRMIconSize, [self textBlockHeight]) + NRMSpaceL + NRMSpaceS;
 }
 
 - (BOOL)drawsCard {
@@ -207,105 +634,127 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 }
 
 - (void)setupContent {
+    self.iconShadow = [UIView new];
+    self.iconShadow.userInteractionEnabled = NO;
+    self.iconShadow.layer.shadowColor = UIColor.systemIndigoColor.CGColor;
+    self.iconShadow.layer.shadowOffset = CGSizeMake(0, 4);
+    self.iconShadow.layer.shadowRadius = 10.0;
+    self.iconShadow.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, NRMIconSize, NRMIconSize)
+                                                                  cornerRadius:13.0].CGPath;
     self.iconView = [UIImageView new];
     self.iconView.image = [UIImage imageNamed:@"icon" inBundle:[NSBundle bundleForClass:self.class] compatibleWithTraitCollection:nil];
-    self.iconView.layer.cornerRadius = 15.0;
+    self.iconView.layer.cornerRadius = 13.0;
     self.iconView.layer.cornerCurve = kCACornerCurveContinuous;
     self.iconView.clipsToBounds = YES;
-    self.headingLabel = NRMLabel(NRMFont(UIFontTextStyleTitle1, 26, UIFontWeightBold), UIColor.labelColor, 1);
+    [self.iconShadow addSubview:self.iconView];
+    self.headingLabel = NRMLabel(NRMHeroFont(), UIColor.labelColor, 1);
     self.subtitleLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
     self.versionChip = [NRMChip new];
-    for (UIView *view in @[ self.iconView, self.headingLabel, self.subtitleLabel, self.versionChip ]) {
+    for (UIView *view in @[ self.iconShadow, self.headingLabel, self.subtitleLabel, self.versionChip ]) {
         [self.contentView addSubview:view];
     }
 }
 
 - (void)reloadFromModel {
-    self.headingLabel.font = NRMFont(UIFontTextStyleTitle1, 26, UIFontWeightBold);
+    UITraitCollection *traits = self.traitCollection;
+    self.headingLabel.font = NRMHeroFont();
     self.subtitleLabel.font = NRMFootnoteFont();
     self.headingLabel.text = @"NR Manager";
     self.subtitleLabel.text = NRMLocalized(@"5G & 4G band control, per SIM");
-    [self.versionChip setText:[@"v" stringByAppendingString:@NRM_VERSION] color:UIColor.systemIndigoColor filled:NO];
+    [self.versionChip setText:[@"v" stringByAppendingString:@NRM_VERSION] color:NRMAccent() traits:traits];
+    self.iconShadow.layer.shadowColor = NRMCG(NRMAccent(), traits);
+    self.iconShadow.layer.shadowOpacity = NRMIsDark(traits) ? 0.35 : 0.22;
+    self.iconView.layer.borderWidth = NRMHairline();
+    self.iconView.layer.borderColor = NRMCG(NRMCardEdge(), traits);
     [super reloadFromModel];
 }
 
 - (void)layoutCardContent:(CGRect)bounds {
     CGRect content = self.contentView.bounds;
-    CGFloat iconSize = 64.0;
-    self.iconView.frame = CGRectMake(4.0, (content.size.height - iconSize) / 2.0, iconSize, iconSize);
-    CGFloat x = CGRectGetMaxX(self.iconView.frame) + 14.0;
-    CGFloat width = content.size.width - x - 4.0;
+    CGFloat x0 = NRMCardInsetX + 2.0;
+    NRMPlace(self.iconShadow, CGRectMake(x0, NRMSpaceM + (content.size.height - NRMSpaceM - NRMIconSize) / 2.0 - 2.0,
+        NRMIconSize, NRMIconSize));
+    NRMPlace(self.iconView, CGRectMake(0, 0, NRMIconSize, NRMIconSize));
+    CGFloat x = x0 + NRMIconSize + NRMPad;
+    CGFloat width = MAX(0.0, content.size.width - x - NRMCardInsetX);
     CGFloat titleHeight = NRMLine(self.headingLabel.font);
     CGFloat subtitleHeight = NRMLine(self.subtitleLabel.font);
     CGSize chip = [NRMChip sizeForText:self.versionChip.label.text ?: @"v"];
-    CGFloat total = titleHeight + 2 + subtitleHeight + 6 + chip.height;
-    CGFloat y = (content.size.height - total) / 2.0;
-    self.headingLabel.frame = CGRectMake(x, y, width, titleHeight);
-    self.subtitleLabel.frame = CGRectMake(x, y + titleHeight + 2, width, subtitleHeight);
-    self.versionChip.frame = CGRectMake(x, y + titleHeight + 2 + subtitleHeight + 6, chip.width, chip.height);
+    CGFloat total = [NRMHeaderCell textBlockHeight];
+    CGFloat y = NRMSpaceM + (content.size.height - NRMSpaceM - total) / 2.0 - 2.0;
+    NRMPlace(self.headingLabel, CGRectMake(x, y, width, titleHeight));
+    NRMPlace(self.subtitleLabel, CGRectMake(x, y + titleHeight + 2, width, subtitleHeight));
+    NRMPlace(self.versionChip, CGRectMake(x, y + titleHeight + 2 + subtitleHeight + NRMSpaceS, chip.width, chip.height));
 }
 
 @end
 
 #pragma mark - SIM selector
 
-@interface NRMSIMSegment : UIControl
+@interface NRMSIMSegment : NRMPressable
 @property (nonatomic, strong) UILabel *slotLabel;
 @property (nonatomic, strong) UILabel *carrierLabel;
 @property (nonatomic, strong) NRMChip *dataChip;
-@property (nonatomic, assign) BOOL chosen;
 @end
 
 @implementation NRMSIMSegment
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        _slotLabel = NRMLabel(NRMHeadlineFont(), UIColor.labelColor, 1);
+        _slotLabel = NRMLabel(NRMBodyFont(), UIColor.labelColor, 1);
         _carrierLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
         _dataChip = [NRMChip new];
         [self addSubview:_slotLabel];
         [self addSubview:_carrierLabel];
         [self addSubview:_dataChip];
-        self.layer.cornerRadius = 12.0;
-        self.layer.cornerCurve = kCACornerCurveContinuous;
-        self.accessibilityTraits = UIAccessibilityTraitButton;
-        self.isAccessibilityElement = YES;
     }
     return self;
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat w = self.bounds.size.width - 20.0;
+    CGFloat w = self.bounds.size.width - NRMSpaceM * 2;
     CGFloat line1 = NRMLine(self.slotLabel.font);
     CGFloat line2 = NRMLine(self.carrierLabel.font);
-    CGFloat y = (self.bounds.size.height - line1 - 2 - line2) / 2.0;
-    CGSize slotSize = [self.slotLabel sizeThatFits:CGSizeMake(w, line1)];
+    CGFloat y = floor((self.bounds.size.height - line1 - 2 - line2) / 2.0);
     CGSize chip = [NRMChip sizeForText:self.dataChip.label.text ?: @""];
-    self.slotLabel.frame = CGRectMake(10, y, MIN(slotSize.width, w - (self.dataChip.hidden ? 0 : chip.width + 6)), line1);
-    self.dataChip.frame = CGRectMake(CGRectGetMaxX(self.slotLabel.frame) + 6, y + (line1 - chip.height) / 2.0, chip.width, chip.height);
-    self.carrierLabel.frame = CGRectMake(10, y + line1 + 2, w, line2);
+    CGFloat slotWidth = MIN(NRMTextWidth(self.slotLabel.text, self.slotLabel.font),
+        MAX(0.0, w - (self.dataChip.hidden ? 0 : chip.width + 6)));
+    NRMPlace(self.slotLabel, CGRectMake(NRMSpaceM, y, slotWidth, line1));
+    NRMPlace(self.dataChip, CGRectMake(NRMSpaceM + slotWidth + 6, y + floor((line1 - chip.height) / 2.0), chip.width, chip.height));
+    NRMPlace(self.carrierLabel, CGRectMake(NRMSpaceM, y + line1 + 2, MAX(0.0, w), line2));
 }
 @end
 
 @interface NRMSIMSelectorCell ()
+@property (nonatomic, strong) UIView *track;
+@property (nonatomic, strong) UIView *thumb;
 @property (nonatomic, strong) NSMutableArray<NRMSIMSegment *> *segments;
+@property (nonatomic, assign) NSInteger displayIndex;
 @end
 
 @implementation NRMSIMSelectorCell
 
-+ (CGFloat)heightForKind:(NSString *)kind width:(CGFloat)width model:(id<NRMPageModel>)model {
++ (CGFloat)cardHeightForKind:(NSString *)kind cardWidth:(CGFloat)cardWidth model:(id<NRMPageModel>)model {
     if (model.sims.count < 2) return 0.0;
-    return NRMLine(NRMHeadlineFont()) + 2 + NRMLine(NRMFootnoteFont()) + 20.0 + 12.0;
+    return NRMSpaceS * 2 + NRMLine(NRMBodyFont()) + 2 + NRMLine(NRMFootnoteFont()) + NRMSpaceM * 2;
 }
 
 - (void)setupContent {
     self.segments = [NSMutableArray array];
+    self.thumb = [UIView new];
+    self.thumb.userInteractionEnabled = NO;
+    self.thumb.layer.cornerRadius = NRMInnerRadius + 2.0;
+    self.thumb.layer.cornerCurve = kCACornerCurveContinuous;
+    [self.card addSubview:self.thumb];
 }
 
 - (void)reloadFromModel {
     id<NRMPageModel> model = self.model;
+    UITraitCollection *traits = self.traitCollection;
     NSArray<NRMSIM *> *sims = model.sims;
     self.hidden = sims.count < 2;
+    self.displayIndex = model.currentIndex;
+    NRMStyleTinted(self.thumb, NRMAccent(), traits);
     while (self.segments.count < sims.count) {
         NRMSIMSegment *segment = [NRMSIMSegment new];
         [segment addTarget:self action:@selector(segmentTapped:) forControlEvents:UIControlEventTouchUpInside];
@@ -319,19 +768,17 @@ static NSString *NRMSIMName(NRMSIM *sim) {
         NRMSIM *sim = sims[i];
         BOOL chosen = (NSInteger)i == model.currentIndex;
         segment.tag = (NSInteger)i;
-        segment.slotLabel.font = NRMHeadlineFont();
+        segment.slotLabel.font = NRMBodyFont();
         segment.carrierLabel.font = NRMFootnoteFont();
         segment.slotLabel.text = [NSString stringWithFormat:NRMLocalized(@"SIM %ld"), (long)sim.slot];
         segment.carrierLabel.text = sim.carrierName.length ? sim.carrierName :
             (sim.present ? NRMLocalized(@"Unknown carrier") : NRMLocalized(@"Not inserted"));
         segment.dataChip.hidden = !sim.isDataSIM;
-        [segment.dataChip setText:NRMLocalized(@"Data") color:UIColor.systemGreenColor filled:chosen];
-        segment.backgroundColor = chosen ? [UIColor.systemIndigoColor colorWithAlphaComponent:0.18] : UIColor.clearColor;
-        segment.layer.borderWidth = chosen ? 1.5 : 0.0;
-        segment.layer.borderColor = UIColor.systemIndigoColor.CGColor;
-        segment.slotLabel.textColor = chosen ? UIColor.systemIndigoColor : UIColor.labelColor;
+        [segment.dataChip setText:NRMLocalized(@"Data") color:UIColor.systemGreenColor traits:traits];
+        segment.slotLabel.textColor = chosen ? NRMAccent() : UIColor.labelColor;
         segment.accessibilityLabel = [NSString stringWithFormat:@"%@ %@%@", segment.slotLabel.text,
             segment.carrierLabel.text, sim.isDataSIM ? [@" " stringByAppendingString:NRMLocalized(@"Data")] : @""];
+        segment.accessibilityTraits = UIAccessibilityTraitButton | (chosen ? UIAccessibilityTraitSelected : 0);
         segment.selected = chosen;
         [segment setNeedsLayout];
     }
@@ -339,6 +786,16 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 }
 
 - (void)segmentTapped:(NRMSIMSegment *)segment {
+    if (segment.tag == self.displayIndex) return;
+    self.displayIndex = segment.tag;
+    [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0
+                        options:UIViewAnimationOptionBeginFromCurrentState animations:^{
+        for (NRMSIMSegment *other in self.segments) {
+            other.slotLabel.textColor = other.tag == segment.tag ? NRMAccent() : UIColor.labelColor;
+        }
+        [self setNeedsLayout];
+        [self layoutIfNeeded];
+    } completion:nil];
     [self.model selectSIMAtIndex:segment.tag];
 }
 
@@ -346,12 +803,15 @@ static NSString *NRMSIMName(NRMSIM *sim) {
     NSUInteger count = 0;
     for (NRMSIMSegment *segment in self.segments) count += segment.hidden ? 0 : 1;
     if (count == 0) return;
-    CGFloat inset = 6.0;
-    CGFloat width = (bounds.size.width - inset * (count + 1)) / count;
+    CGFloat inset = NRMSpaceS;
+    CGFloat width = floor((bounds.size.width - inset * 2) / count);
+    CGFloat height = MAX(0.0, bounds.size.height - inset * 2);
     NSUInteger i = 0;
     for (NRMSIMSegment *segment in self.segments) {
         if (segment.hidden) continue;
-        segment.frame = CGRectMake(inset + i * (width + inset), inset, width, bounds.size.height - inset * 2);
+        CGRect frame = CGRectMake(inset + i * width, inset, width, height);
+        NRMPlace(segment, frame);
+        if ((NSInteger)segment.tag == self.displayIndex) NRMPlace(self.thumb, frame);
         i++;
     }
 }
@@ -365,37 +825,54 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 @property (nonatomic, strong) UILabel *name;
 @property (nonatomic, strong) NRMChip *dataChip;
 @property (nonatomic, strong) NRMChip *servingChip;
-@property (nonatomic, strong) NRMChip *policyChip;
+@property (nonatomic, strong) NRMGlowDot *stateDot;
+@property (nonatomic, strong) UILabel *stateLabel;
+@property (nonatomic, strong) UIView *divider;
+- (NSArray<UIView *> *)views;
 @end
 @implementation NRMStatusRow
+- (NSArray<UIView *> *)views {
+    return @[ self.badge, self.name, self.dataChip, self.servingChip, self.stateDot, self.stateLabel, self.divider ];
+}
 @end
 
 @interface NRMStatusCell ()
 @property (nonatomic, strong) UILabel *headingLabel;
-@property (nonatomic, strong) UIButton *refreshButton;
+@property (nonatomic, strong) NRMPressable *refreshButton;
+@property (nonatomic, strong) UIImageView *refreshIcon;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) NSMutableArray<NRMStatusRow *> *rows;
-@property (nonatomic, assign) NSUInteger visibleRows;
 @end
 
 @implementation NRMStatusCell
 
+static const CGFloat NRMBadgeSize = 24.0;
+static const CGFloat NRMRefreshSize = 30.0;
+
 + (CGFloat)rowHeight {
-    return MAX(32.0, NRMLine(NRMBodyFont()) + 6 + [NRMChip sizeForText:@"x"].height);
+    return MAX(NRMBadgeSize, NRMLine(NRMBodyFont()) + 4 + MAX(NRMChipHeight(), NRMLine(NRMFootnoteFont())));
 }
 
-+ (CGFloat)heightForKind:(NSString *)kind width:(CGFloat)width model:(id<NRMPageModel>)model {
++ (CGFloat)titleRowHeight {
+    return MAX(NRMRefreshSize, NRMLine(NRMTitleFont()));
+}
+
++ (CGFloat)cardHeightForKind:(NSString *)kind cardWidth:(CGFloat)cardWidth model:(id<NRMPageModel>)model {
     NSUInteger rows = MAX((NSUInteger)1, model.sims.count);
-    return NRMPad + NRMLine(NRMHeadlineFont()) + 10 + rows * [self rowHeight] + (rows - 1) * 12 + NRMPad;
+    return NRMPad + [self titleRowHeight] + NRMSpaceM + rows * [self rowHeight] + (rows - 1) * (NRMSpaceM * 2 + 1) + NRMPad;
 }
 
 - (void)setupContent {
-    self.headingLabel = NRMLabel(NRMHeadlineFont(), UIColor.labelColor, 1);
+    self.headingLabel = NRMLabel(NRMTitleFont(), UIColor.labelColor, 1);
     [self.card addSubview:self.headingLabel];
-    self.refreshButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [self.refreshButton setImage:[UIImage systemImageNamed:@"arrow.clockwise"] forState:UIControlStateNormal];
-    [self.refreshButton addTarget:self action:@selector(refresh) forControlEvents:UIControlEventTouchUpInside];
+    self.refreshButton = [NRMPressable new];
+    self.refreshButton.layer.cornerRadius = NRMRefreshSize / 2.0;
     self.refreshButton.accessibilityLabel = NRMLocalized(@"Refresh");
+    [self.refreshButton addTarget:self action:@selector(refresh) forControlEvents:UIControlEventTouchUpInside];
+    self.refreshIcon = [[UIImageView alloc] initWithImage:NRMSymbol(@"arrow.clockwise", 13, UIImageSymbolWeightSemibold)];
+    self.refreshIcon.contentMode = UIViewContentModeCenter;
+    self.refreshIcon.userInteractionEnabled = NO;
+    [self.refreshButton addSubview:self.refreshIcon];
     [self.card addSubview:self.refreshButton];
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
     self.spinner.hidesWhenStopped = YES;
@@ -410,7 +887,7 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 - (NSString *)servingTextForSample:(NSDictionary *)sample color:(UIColor **)color {
     NSString *band = NRMServingBandText(sample);
     if ([sample[@"rat"] isEqual:@"NR"] && band) {
-        *color = UIColor.systemGreenColor;
+        *color = NRMAccent();
         return [@"5G " stringByAppendingString:band];
     }
     if ([sample[@"rat"] isEqual:@"LTE"] && band) {
@@ -424,88 +901,112 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 - (void)reloadFromModel {
     id<NRMPageModel> model = self.model;
-    self.headingLabel.font = NRMHeadlineFont();
+    UITraitCollection *traits = self.traitCollection;
+    self.headingLabel.font = NRMTitleFont();
     self.headingLabel.text = NRMLocalized(@"Live status");
-    if (!model.loaded || model.busy) [self.spinner startAnimating]; else [self.spinner stopAnimating];
+    NRMStyleGlass(self.refreshButton, traits);
+    self.refreshIcon.tintColor = NRMAccent();
+    BOOL spinning = !model.loaded || model.busy;
+    if (spinning) [self.spinner startAnimating]; else [self.spinner stopAnimating];
+    self.refreshIcon.hidden = spinning;
     NSArray<NRMSIM *> *sims = model.sims;
     while (self.rows.count < MAX((NSUInteger)1, sims.count)) {
         NRMStatusRow *row = [NRMStatusRow new];
-        row.badge = NRMLabel(NRMChipFont(), UIColor.whiteColor, 1);
+        row.badge = NRMLabel(NRMChipFont(), UIColor.secondaryLabelColor, 1);
         row.badge.textAlignment = NSTextAlignmentCenter;
-        row.badge.layer.cornerRadius = 7.0;
-        row.badge.layer.cornerCurve = kCACornerCurveContinuous;
+        row.badge.layer.cornerRadius = NRMBadgeSize / 2.0;
         row.badge.clipsToBounds = YES;
         row.name = NRMLabel(NRMBodyFont(), UIColor.labelColor, 1);
         row.dataChip = [NRMChip new];
         row.servingChip = [NRMChip new];
-        row.policyChip = [NRMChip new];
-        for (UIView *view in @[ row.badge, row.name, row.dataChip, row.servingChip, row.policyChip ]) {
-            [self.card addSubview:view];
-        }
+        row.stateDot = [NRMGlowDot new];
+        row.stateLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
+        row.divider = [UIView new];
+        row.divider.userInteractionEnabled = NO;
+        for (UIView *view in row.views) [self.card addSubview:view];
         [self.rows addObject:row];
     }
-    self.visibleRows = sims.count;
     for (NSUInteger i = 0; i < self.rows.count; i++) {
         NRMStatusRow *row = self.rows[i];
         BOOL visible = i < sims.count || (i == 0 && sims.count == 0);
-        for (UIView *view in @[ row.badge, row.name, row.dataChip, row.servingChip, row.policyChip ]) {
-            view.hidden = !visible;
-        }
+        for (UIView *view in row.views) view.hidden = !visible;
         if (!visible) continue;
+        row.divider.hidden = i == 0;
+        row.divider.backgroundColor = NRMGlassEdge();
         row.name.font = NRMBodyFont();
         row.badge.font = NRMChipFont();
+        row.stateLabel.font = NRMFootnoteFont();
         if (sims.count == 0) {
             row.badge.text = @"–";
-            row.badge.backgroundColor = UIColor.systemGrayColor;
+            NRMStyleGlass(row.badge, traits);
+            row.badge.textColor = UIColor.secondaryLabelColor;
             row.name.text = model.loaded ? NRMLocalized(@"No SIM card found.") : NRMLocalized(@"Reading SIM information…");
-            row.dataChip.hidden = row.servingChip.hidden = row.policyChip.hidden = YES;
+            row.dataChip.hidden = row.servingChip.hidden = row.stateDot.hidden = row.stateLabel.hidden = YES;
             continue;
         }
         NRMSIM *sim = sims[i];
         BOOL current = (NSInteger)i == model.currentIndex;
         row.badge.text = [NSString stringWithFormat:@"%ld", (long)sim.slot];
-        row.badge.backgroundColor = current ? UIColor.systemIndigoColor : UIColor.systemGray2Color;
+        if (current) {
+            NRMStyleTinted(row.badge, NRMAccent(), traits);
+            row.badge.textColor = NRMAccent();
+        } else {
+            NRMStyleGlass(row.badge, traits);
+            row.badge.textColor = UIColor.secondaryLabelColor;
+        }
         row.name.text = NRMSIMName(sim);
         row.dataChip.hidden = !sim.isDataSIM;
-        [row.dataChip setText:NRMLocalized(@"Data") color:UIColor.systemGreenColor filled:NO];
+        [row.dataChip setText:NRMLocalized(@"Data") color:UIColor.systemGreenColor traits:traits];
         UIColor *servingColor = nil;
         NSString *serving = [self servingTextForSample:[model servingSampleForUUID:sim.uuid] color:&servingColor];
-        [row.servingChip setText:serving color:servingColor filled:YES];
-        [row.policyChip setText:[model statusTitleForSIM:sim] color:[model statusColorForSIM:sim] filled:NO];
+        [row.servingChip setText:serving color:servingColor traits:traits];
         row.servingChip.hidden = !sim.present;
+        [row.stateDot setGlowColor:[model statusColorForSIM:sim] traits:traits];
+        row.stateLabel.text = [model statusTitleForSIM:sim];
     }
     [super reloadFromModel];
 }
 
 - (void)layoutCardContent:(CGRect)bounds {
     CGFloat width = bounds.size.width - NRMPad * 2;
-    CGFloat titleHeight = NRMLine(self.headingLabel.font);
-    self.headingLabel.frame = CGRectMake(NRMPad, NRMPad, width - 60, titleHeight);
-    self.refreshButton.frame = CGRectMake(bounds.size.width - NRMPad - 32, NRMPad + (titleHeight - 32) / 2.0, 32, 32);
-    self.spinner.center = CGPointMake(CGRectGetMinX(self.refreshButton.frame) - 18, CGRectGetMidY(self.refreshButton.frame));
-    CGFloat y = NRMPad + titleHeight + 10;
+    CGFloat titleRow = [NRMStatusCell titleRowHeight];
+    CGFloat titleLine = NRMLine(self.headingLabel.font);
+    NRMPlace(self.headingLabel, CGRectMake(NRMPad, NRMPad + floor((titleRow - titleLine) / 2.0), MAX(0.0, width - 60), titleLine));
+    CGRect refresh = CGRectMake(bounds.size.width - NRMPad - NRMRefreshSize, NRMPad + floor((titleRow - NRMRefreshSize) / 2.0),
+        NRMRefreshSize, NRMRefreshSize);
+    NRMPlace(self.refreshButton, refresh);
+    NRMPlace(self.refreshIcon, CGRectMake(0, 0, NRMRefreshSize, NRMRefreshSize));
+    self.spinner.center = CGPointMake(CGRectGetMidX(refresh), CGRectGetMidY(refresh));
+    CGFloat y = NRMPad + titleRow + NRMSpaceM;
     CGFloat rowHeight = [NRMStatusCell rowHeight];
+    NSUInteger index = 0;
     for (NRMStatusRow *row in self.rows) {
         if (row.name.hidden) continue;
-        CGFloat badgeSize = 24.0;
-        row.badge.frame = CGRectMake(NRMPad, y + 2, badgeSize, badgeSize);
-        CGFloat x = NRMPad + badgeSize + 10;
+        if (index > 0) {
+            NRMPlace(row.divider, CGRectMake(NRMPad + NRMBadgeSize + NRMSpaceM, y - NRMSpaceM - 1, width - NRMBadgeSize - NRMSpaceM, NRMHairline()));
+        }
         CGFloat nameLine = NRMLine(row.name.font);
+        NRMPlace(row.badge, CGRectMake(NRMPad, y + floor((nameLine - NRMBadgeSize) / 2.0), NRMBadgeSize, NRMBadgeSize));
+        CGFloat x = NRMPad + NRMBadgeSize + NRMSpaceM;
         CGSize data = [NRMChip sizeForText:row.dataChip.label.text ?: @""];
-        CGFloat nameWidth = MIN([row.name sizeThatFits:CGSizeMake(CGFLOAT_MAX, nameLine)].width,
-            bounds.size.width - x - NRMPad - (row.dataChip.hidden ? 0 : data.width + 6));
-        row.name.frame = CGRectMake(x, y, nameWidth, nameLine);
-        row.dataChip.frame = CGRectMake(CGRectGetMaxX(row.name.frame) + 6, y + (nameLine - data.height) / 2.0, data.width, data.height);
-        CGFloat chipY = y + nameLine + 6;
-        CGSize serving = [NRMChip sizeForText:row.servingChip.label.text ?: @""];
-        CGSize policy = [NRMChip sizeForText:row.policyChip.label.text ?: @""];
+        CGFloat nameWidth = MIN(NRMTextWidth(row.name.text, row.name.font),
+            MAX(0.0, bounds.size.width - x - NRMPad - (row.dataChip.hidden ? 0 : data.width + 6)));
+        NRMPlace(row.name, CGRectMake(x, y, nameWidth, nameLine));
+        NRMPlace(row.dataChip, CGRectMake(x + nameWidth + 6, y + floor((nameLine - data.height) / 2.0), data.width, data.height));
+        CGFloat lineY = y + nameLine + 4;
+        CGFloat lineH = MAX(NRMChipHeight(), NRMLine(NRMFootnoteFont()));
         CGFloat chipX = x;
         if (!row.servingChip.hidden) {
-            row.servingChip.frame = CGRectMake(chipX, chipY, serving.width, serving.height);
-            chipX += serving.width + 6;
+            CGSize serving = [NRMChip sizeForText:row.servingChip.label.text ?: @""];
+            NRMPlace(row.servingChip, CGRectMake(chipX, lineY + floor((lineH - serving.height) / 2.0), serving.width, serving.height));
+            chipX += serving.width + NRMSpaceM;
         }
-        row.policyChip.frame = CGRectMake(chipX, chipY, MIN(policy.width, bounds.size.width - chipX - NRMPad), policy.height);
-        y += rowHeight + 12;
+        NRMPlace(row.stateDot, CGRectMake(chipX, lineY + floor((lineH - 8) / 2.0), 8, 8));
+        CGFloat stateLine = NRMLine(row.stateLabel.font);
+        NRMPlace(row.stateLabel, CGRectMake(chipX + 8 + 6, lineY + floor((lineH - stateLine) / 2.0),
+            MAX(0.0, bounds.size.width - NRMPad - chipX - 14), stateLine));
+        y += rowHeight + NRMSpaceM * 2 + 1;
+        index++;
     }
 }
 
@@ -520,15 +1021,19 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 @implementation NRMBannerCell
 
-+ (CGFloat)heightForKind:(NSString *)kind width:(CGFloat)width model:(id<NRMPageModel>)model {
++ (CGFloat)cardHeightForKind:(NSString *)kind cardWidth:(CGFloat)cardWidth model:(id<NRMPageModel>)model {
     NSString *text = model.bannerText;
     if (text.length == 0) return 0.0;
-    return MAX(24.0, NRMTextHeight(text, NRMFootnoteFont(), width - NRMPad * 2 - 34)) + 28.0;
+    return MAX(22.0, NRMTextHeight(text, NRMFootnoteFont(), cardWidth - NRMPad * 2 - 22 - NRMSpaceM)) + NRMSpaceM * 2 + 2;
+}
+
+- (UIColor *)cardTint {
+    return self.model.bannerColor ?: UIColor.systemOrangeColor;
 }
 
 - (void)setupContent {
     self.symbol = [UIImageView new];
-    self.symbol.contentMode = UIViewContentModeScaleAspectFit;
+    self.symbol.contentMode = UIViewContentModeCenter;
     self.message = NRMLabel(NRMFootnoteFont(), UIColor.labelColor, 0);
     [self.card addSubview:self.symbol];
     [self.card addSubview:self.message];
@@ -541,72 +1046,106 @@ static NSString *NRMSIMName(NRMSIM *sim) {
     UIColor *color = model.bannerColor ?: UIColor.systemOrangeColor;
     self.message.font = NRMFootnoteFont();
     self.message.text = text;
-    self.symbol.image = [UIImage systemImageNamed:model.bannerSymbol ?: @"info.circle.fill"];
+    self.symbol.image = NRMSymbol(model.bannerSymbol ?: @"info.circle.fill", 16, UIImageSymbolWeightSemibold);
     self.symbol.tintColor = color;
-    self.card.backgroundColor = [color colorWithAlphaComponent:0.14];
     [super reloadFromModel];
 }
 
 - (void)layoutCardContent:(CGRect)bounds {
-    self.symbol.frame = CGRectMake(NRMPad, 14, 22, 22);
-    self.message.frame = CGRectMake(NRMPad + 34, 14, bounds.size.width - NRMPad * 2 - 34, bounds.size.height - 28);
+    CGFloat textX = NRMPad + 22 + NRMSpaceM;
+    CGFloat textWidth = MAX(0.0, bounds.size.width - textX - NRMPad);
+    CGFloat textHeight = NRMTextHeight(self.message.text, self.message.font, textWidth);
+    CGFloat firstLine = NRMLine(self.message.font);
+    CGFloat top = NRMSpaceM + 1;
+    NRMPlace(self.symbol, CGRectMake(NRMPad, top + floor((MIN(firstLine, textHeight ?: firstLine) - 22) / 2.0), 22, 22));
+    NRMPlace(self.message, CGRectMake(textX, top, textWidth, textHeight));
 }
 
 @end
 
 #pragma mark - Band grid
 
-@interface NRMBandTile : UIControl
+/// One function decides the grid's shape. The row height and the layout both
+/// call it with the card's width, so they cannot disagree (2.0.0 clipped the
+/// last row because they used different widths and column counts).
+typedef struct {
+    NSUInteger columns;
+    NSUInteger rows;
+    CGFloat tileWidth;
+    CGFloat tileHeight;
+    CGFloat height;
+} NRMGridMetrics;
+
+static NRMGridMetrics NRMGridMetricsFor(CGFloat cardWidth, NSUInteger count) {
+    NRMGridMetrics m;
+    CGFloat inner = MAX(0.0, cardWidth - NRMPad * 2);
+    NSUInteger columns = (NSUInteger)floor((inner + NRMTileSpacing) / (NRMTileMinWidth + NRMTileSpacing));
+    m.columns = MAX((NSUInteger)3, MIN(columns, (NSUInteger)6));
+    m.tileWidth = floor((inner - (m.columns - 1) * NRMTileSpacing) / m.columns);
+    m.tileHeight = MAX(44.0, NRMLine(NRMTileOnFont()) + NRMLine(NRMHintFont()) + NRMSpaceM);
+    m.rows = count == 0 ? 0 : (count + m.columns - 1) / m.columns;
+    m.height = m.rows == 0 ? 0 : m.rows * m.tileHeight + (m.rows - 1) * NRMTileSpacing;
+    return m;
+}
+
+@interface NRMBandTile : NRMPressable
 @property (nonatomic, assign) NSInteger band;
+@property (nonatomic, assign) BOOL on;
 @property (nonatomic, strong) UILabel *bandLabel;
 @property (nonatomic, strong) UILabel *hintLabel;
-@property (nonatomic, strong) UIView *servingDot;
+@property (nonatomic, strong) NRMGlowDot *servingDot;
+- (void)applyOn:(BOOL)on traits:(UITraitCollection *)traits;
 @end
 
 @implementation NRMBandTile
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        _bandLabel = NRMLabel(NRMHeadlineFont(), UIColor.labelColor, 1);
+        _bandLabel = NRMLabel(NRMTileFont(), UIColor.labelColor, 1);
         _bandLabel.textAlignment = NSTextAlignmentCenter;
-        _hintLabel = NRMLabel(NRMHintFont(), UIColor.secondaryLabelColor, 1);
+        _hintLabel = NRMLabel(NRMHintFont(), UIColor.tertiaryLabelColor, 1);
         _hintLabel.textAlignment = NSTextAlignmentCenter;
         _hintLabel.adjustsFontSizeToFitWidth = YES;
         _hintLabel.minimumScaleFactor = 0.7;
-        _servingDot = [UIView new];
-        _servingDot.backgroundColor = UIColor.systemGreenColor;
-        _servingDot.layer.cornerRadius = 4.0;
-        for (UIView *view in @[ _bandLabel, _hintLabel, _servingDot ]) {
-            view.userInteractionEnabled = NO;
-            [self addSubview:view];
-        }
-        self.layer.cornerRadius = 12.0;
+        _servingDot = [NRMGlowDot new];
+        for (UIView *view in @[ _bandLabel, _hintLabel, _servingDot ]) [self addSubview:view];
+        self.layer.cornerRadius = NRMInnerRadius;
         self.layer.cornerCurve = kCACornerCurveContinuous;
-        self.isAccessibilityElement = YES;
-        self.accessibilityTraits = UIAccessibilityTraitButton;
     }
     return self;
 }
-- (void)setHighlighted:(BOOL)highlighted {
-    [super setHighlighted:highlighted];
-    self.alpha = highlighted ? 0.6 : 1.0;
+- (void)applyOn:(BOOL)on traits:(UITraitCollection *)traits {
+    self.on = on;
+    if (on) {
+        NRMStyleTinted(self, NRMAccent(), traits);
+        self.bandLabel.font = NRMTileOnFont();
+        self.bandLabel.textColor = NRMAccent();
+        self.hintLabel.textColor = [[NRMAccent() resolvedColorWithTraitCollection:traits] colorWithAlphaComponent:0.75];
+    } else {
+        NRMStyleGlass(self, traits);
+        self.bandLabel.font = NRMTileFont();
+        self.bandLabel.textColor = UIColor.secondaryLabelColor;
+        self.hintLabel.textColor = UIColor.tertiaryLabelColor;
+    }
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat line1 = NRMLine(self.bandLabel.font);
+    CGSize size = self.bounds.size;
+    CGFloat line1 = NRMLine(NRMTileOnFont());
     CGFloat line2 = self.hintLabel.text.length ? NRMLine(self.hintLabel.font) : 0;
-    CGFloat y = (self.bounds.size.height - line1 - line2) / 2.0;
-    self.bandLabel.frame = CGRectMake(4, y, self.bounds.size.width - 8, line1);
-    self.hintLabel.frame = CGRectMake(4, y + line1, self.bounds.size.width - 8, line2);
-    self.servingDot.frame = CGRectMake(self.bounds.size.width - 13, 5, 8, 8);
+    CGFloat y = floor((size.height - line1 - line2) / 2.0);
+    NRMPlace(self.bandLabel, CGRectMake(4, y, MAX(0.0, size.width - 8), line1));
+    NRMPlace(self.hintLabel, CGRectMake(4, y + line1, MAX(0.0, size.width - 8), line2));
+    NRMPlace(self.servingDot, CGRectMake(size.width - 8 - 6, 6, 8, 8));
 }
 @end
 
 @interface NRMBandGridCell ()
+@property (nonatomic, strong) NRMFoldHeader *foldHeader;
 @property (nonatomic, strong) UILabel *headingLabel;
 @property (nonatomic, strong) UILabel *countLabel;
-@property (nonatomic, strong) UIButton *allButton;
-@property (nonatomic, strong) UIButton *noneButton;
+@property (nonatomic, strong) NRMGlassButton *allButton;
+@property (nonatomic, strong) NRMGlassButton *noneButton;
 @property (nonatomic, strong) UILabel *noteLabel;
 @property (nonatomic, strong) UILabel *emptyLabel;
 @property (nonatomic, strong) NSMutableArray<NRMBandTile *> *tiles;
@@ -619,16 +1158,6 @@ static NSString *NRMSIMName(NRMSIM *sim) {
     return [kind isEqual:@"lte"] ? NRMRATLTE : NRMRATNR;
 }
 
-+ (CGFloat)tileHeight {
-    return MAX(52.0, NRMLine(NRMHeadlineFont()) + NRMLine(NRMHintFont()) + 14.0);
-}
-
-+ (NSUInteger)columnsForWidth:(CGFloat)width {
-    CGFloat inner = width - NRMPad * 2;
-    NSUInteger columns = (NSUInteger)floor((inner + NRMTileSpacing) / (NRMTileMinWidth + NRMTileSpacing));
-    return MAX((NSUInteger)3, MIN(columns, (NSUInteger)6));
-}
-
 + (NSString *)noteForRAT:(NRMRAT)rat {
     return rat == NRMRATNR
         ? NRMLocalized(@"All selected = 5G untouched. None selected = 5G off for this SIM.")
@@ -636,45 +1165,45 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 }
 
 + (CGFloat)headerHeight {
-    return NRMLine(NRMTitleFont()) + 2 + NRMLine(NRMFootnoteFont());
+    return MAX(NRMLine(NRMTitleFont()) + 2 + NRMLine(NRMFootnoteFont()), NRMCapsuleHeight());
 }
 
-+ (CGFloat)heightForKind:(NSString *)kind width:(CGFloat)width model:(id<NRMPageModel>)model {
-    NRMRAT rat = [self ratForKind:kind];
++ (NSArray<NSNumber *> *)domainForKind:(NSString *)kind model:(id<NRMPageModel>)model {
     NRMSIM *sim = model.currentSIM;
-    NSArray *domain = rat == NRMRATNR ? sim.domainNR : sim.domainLTE;
-    CGFloat height = NRMPad + [self headerHeight] + 14;
+    NSArray *domain = [self ratForKind:kind] == NRMRATNR ? sim.domainNR : sim.domainLTE;
+    return domain ?: @[];
+}
+
++ (CGFloat)cardHeightForKind:(NSString *)kind cardWidth:(CGFloat)cardWidth model:(id<NRMPageModel>)model {
+    CGFloat height = NRMPad + [self headerHeight];
+    if ([model isSectionCollapsed:kind]) return height + NRMPad;
+    NRMRAT rat = [self ratForKind:kind];
+    NSArray *domain = [self domainForKind:kind model:model];
+    CGFloat inner = cardWidth - NRMPad * 2;
+    height += NRMPad;
     if (domain.count == 0) {
-        height += NRMTextHeight(NRMLocalized(@"No selectable band reported for this SIM."), NRMFootnoteFont(), width - NRMPad * 2);
+        height += NRMTextHeight(NRMLocalized(@"No selectable band reported for this SIM."), NRMFootnoteFont(), inner);
     } else {
-        NSUInteger columns = [self columnsForWidth:width];
-        NSUInteger rows = (domain.count + columns - 1) / columns;
-        height += rows * [self tileHeight] + (rows - 1) * NRMTileSpacing;
+        height += NRMGridMetricsFor(cardWidth, domain.count).height;
     }
-    height += 12 + NRMTextHeight([self noteForRAT:rat], NRMFootnoteFont(), width - NRMPad * 2) + NRMPad;
+    height += NRMSpaceM + NRMTextHeight([self noteForRAT:rat], NRMFootnoteFont(), inner) + NRMPad;
     return height;
 }
 
-- (UIButton *)smallButton:(NSString *)title action:(SEL)action {
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    [button setTitle:title forState:UIControlStateNormal];
-    button.titleLabel.font = NRMChipFont();
-    button.backgroundColor = UIColor.tertiarySystemFillColor;
-    button.layer.cornerRadius = 14.0;
-    button.layer.cornerCurve = kCACornerCurveContinuous;
-    button.contentEdgeInsets = UIEdgeInsetsMake(5, 12, 5, 12);
-    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    return button;
-}
-
 - (void)setupContent {
+    self.foldHeader = [NRMFoldHeader new];
+    [self.foldHeader addTarget:self action:@selector(foldTapped) forControlEvents:UIControlEventTouchUpInside];
     self.headingLabel = NRMLabel(NRMTitleFont(), UIColor.labelColor, 1);
     self.countLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
-    self.noteLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 0);
+    self.noteLabel = NRMLabel(NRMFootnoteFont(), UIColor.tertiaryLabelColor, 0);
     self.emptyLabel = NRMLabel(NRMFootnoteFont(), UIColor.tertiaryLabelColor, 0);
-    self.allButton = [self smallButton:NRMLocalized(@"All") action:@selector(selectAllTapped)];
-    self.noneButton = [self smallButton:NRMLocalized(@"None") action:@selector(selectNoneTapped)];
-    for (UIView *view in @[ self.headingLabel, self.countLabel, self.noteLabel, self.emptyLabel, self.allButton, self.noneButton ]) {
+    self.allButton = [NRMGlassButton new];
+    [self.allButton addTarget:self action:@selector(selectAllTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.noneButton = [NRMGlassButton new];
+    [self.noneButton addTarget:self action:@selector(selectNoneTapped) forControlEvents:UIControlEventTouchUpInside];
+    // The fold header sits underneath, so the capsules keep their own taps.
+    for (UIView *view in @[ self.foldHeader, self.headingLabel, self.countLabel, self.noteLabel, self.emptyLabel,
+                            self.allButton, self.noneButton ]) {
         [self.card addSubview:view];
     }
     self.tiles = [NSMutableArray array];
@@ -682,6 +1211,19 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 - (NRMRAT)rat {
     return [NRMBandGridCell ratForKind:self.kind];
+}
+
+- (void)foldTapped {
+    [self.model toggleSectionCollapsed:self.kind];
+    BOOL collapsed = [self.model isSectionCollapsed:self.kind];
+    [self.foldHeader setCollapsed:collapsed animated:YES];
+    [self updateFoldAccessibility:collapsed];
+}
+
+- (void)updateFoldAccessibility:(BOOL)collapsed {
+    for (UIView *view in self.tiles) view.accessibilityElementsHidden = collapsed;
+    self.noteLabel.accessibilityElementsHidden = collapsed;
+    self.emptyLabel.accessibilityElementsHidden = collapsed;
 }
 
 - (void)selectAllTapped {
@@ -698,28 +1240,33 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 - (void)reloadFromModel {
     id<NRMPageModel> model = self.model;
+    UITraitCollection *traits = self.traitCollection;
     NRMRAT rat = self.rat;
     NRMSIM *sim = model.currentSIM;
-    UIColor *accent = NRMAccentForRAT(rat);
-    self.domain = (rat == NRMRATNR ? sim.domainNR : sim.domainLTE) ?: @[];
+    self.domain = [NRMBandGridCell domainForKind:self.kind model:model];
     NSSet *draft = [model draftForRAT:rat];
     BOOL editable = sim.present && sim.writable && !model.busy && sim.policy != NRMPolicyStateNeedsRecovery && !sim.readError;
+    BOOL collapsed = [model isSectionCollapsed:self.kind];
 
     self.headingLabel.font = NRMTitleFont();
     self.countLabel.font = NRMFootnoteFont();
     self.noteLabel.font = NRMFootnoteFont();
     self.emptyLabel.font = NRMFootnoteFont();
     self.headingLabel.text = rat == NRMRATNR ? @"5G NR" : @"4G LTE";
-    self.headingLabel.textColor = accent;
     NSUInteger selected = 0;
     for (NSNumber *band in self.domain) selected += [draft containsObject:band] ? 1 : 0;
     self.countLabel.text = [NSString stringWithFormat:NRMLocalized(@"%lu of %lu selected"),
         (unsigned long)selected, (unsigned long)self.domain.count];
+    self.foldHeader.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", self.headingLabel.text, self.countLabel.text];
+    [self.foldHeader setCollapsed:collapsed animated:NO];
     self.noteLabel.text = [NRMBandGridCell noteForRAT:rat];
     self.emptyLabel.text = NRMLocalized(@"No selectable band reported for this SIM.");
     self.emptyLabel.hidden = self.domain.count > 0;
-    self.allButton.enabled = editable && selected < self.domain.count;
-    self.noneButton.enabled = editable && selected > 0;
+    CGFloat capsule = NRMCapsuleHeight();
+    [self.allButton setTitle:NRMLocalized(@"All") font:NRMChipFont() tint:nil prominent:NO
+                     enabled:editable && selected < self.domain.count height:capsule traits:traits];
+    [self.noneButton setTitle:NRMLocalized(@"None") font:NRMChipFont() tint:nil prominent:NO
+                      enabled:editable && selected > 0 height:capsule traits:traits];
     self.allButton.hidden = self.noneButton.hidden = self.domain.count == 0;
 
     NSDictionary *sample = sim ? [model servingSampleForUUID:sim.uuid] : nil;
@@ -739,67 +1286,77 @@ static NSString *NRMSIMName(NRMSIM *sim) {
         if (tile.hidden) continue;
         NSInteger band = self.domain[i].integerValue;
         BOOL on = [draft containsObject:@(band)];
+        BOOL animate = tile.band == band && tile.on != on && tile.window != nil;
         const char *hint = NRMBandHint(rat, (int)band);
         tile.band = band;
-        tile.bandLabel.font = NRMHeadlineFont();
         tile.hintLabel.font = NRMHintFont();
         tile.bandLabel.text = [NSString stringWithFormat:rat == NRMRATNR ? @"n%ld" : @"B%ld", (long)band];
         tile.hintLabel.text = hint ? [NSString stringWithUTF8String:hint] : nil;
-        tile.backgroundColor = on ? accent : UIColor.tertiarySystemFillColor;
-        tile.bandLabel.textColor = on ? UIColor.whiteColor : UIColor.secondaryLabelColor;
-        tile.hintLabel.textColor = on ? [UIColor.whiteColor colorWithAlphaComponent:0.85] : UIColor.tertiaryLabelColor;
+        if (animate) {
+            [UIView transitionWithView:tile duration:0.2
+                               options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
+                            animations:^{ [tile applyOn:on traits:traits]; } completion:nil];
+        } else {
+            [tile applyOn:on traits:traits];
+        }
         tile.servingDot.hidden = servingBand != band;
-        tile.servingDot.layer.borderWidth = on ? 1.5 : 0;
-        tile.servingDot.layer.borderColor = UIColor.whiteColor.CGColor;
+        [tile.servingDot setGlowColor:UIColor.systemGreenColor traits:traits];
         tile.enabled = editable;
-        tile.alpha = editable ? 1.0 : 0.55;
-        tile.selected = on;
+        tile.restingAlpha = editable ? 1.0 : 0.45;
         tile.accessibilityLabel = [NSString stringWithFormat:@"%@%@%@", tile.bandLabel.text,
             tile.hintLabel.text ? [@" " stringByAppendingString:tile.hintLabel.text] : @"",
             servingBand == band ? [@", " stringByAppendingString:NRMLocalized(@"in use")] : @""];
         tile.accessibilityValue = on ? NRMLocalized(@"Selected") : NRMLocalized(@"Not selected");
         [tile setNeedsLayout];
     }
+    [self updateFoldAccessibility:collapsed];
     [super reloadFromModel];
 }
 
 - (void)layoutCardContent:(CGRect)bounds {
     CGFloat width = bounds.size.width - NRMPad * 2;
+    CGFloat header = [NRMBandGridCell headerHeight];
     CGFloat titleLine = NRMLine(self.headingLabel.font);
     CGFloat countLine = NRMLine(self.countLabel.font);
-    [self.allButton sizeToFit];
-    [self.noneButton sizeToFit];
-    CGFloat buttonHeight = MAX(28.0, self.noneButton.bounds.size.height);
+    CGFloat capsule = NRMCapsuleHeight();
     CGFloat right = bounds.size.width - NRMPad;
-    self.noneButton.frame = CGRectMake(right - self.noneButton.bounds.size.width, NRMPad, self.noneButton.bounds.size.width, buttonHeight);
-    self.allButton.frame = CGRectMake(CGRectGetMinX(self.noneButton.frame) - 8 - self.allButton.bounds.size.width, NRMPad,
-        self.allButton.bounds.size.width, buttonHeight);
-    CGFloat labelWidth = CGRectGetMinX(self.allButton.frame) - NRMPad - 8;
-    self.headingLabel.frame = CGRectMake(NRMPad, NRMPad, labelWidth, titleLine);
-    self.countLabel.frame = CGRectMake(NRMPad, NRMPad + titleLine + 2, labelWidth, countLine);
-    CGFloat y = NRMPad + [NRMBandGridCell headerHeight] + 14;
+
+    NRMPlace(self.foldHeader, CGRectMake(0, 0, bounds.size.width, NRMPad * 2 + header));
+    NRMPlace(self.foldHeader.chevron, CGRectMake(right - 16, NRMPad + floor((header - 20) / 2.0), 16, 20));
+    CGFloat buttonsRight = right - 16 - NRMSpaceM;
+    CGFloat noneWidth = NRMTextWidth(self.noneButton.titleLabel.text, NRMChipFont()) + NRMSpaceM * 2;
+    CGFloat allWidth = NRMTextWidth(self.allButton.titleLabel.text, NRMChipFont()) + NRMSpaceM * 2;
+    CGFloat buttonY = NRMPad + floor((header - capsule) / 2.0);
+    NRMPlace(self.noneButton, CGRectMake(buttonsRight - noneWidth, buttonY, noneWidth, capsule));
+    NRMPlace(self.allButton, CGRectMake(buttonsRight - noneWidth - NRMSpaceS - allWidth, buttonY, allWidth, capsule));
+    CGFloat labelRight = self.allButton.hidden ? buttonsRight : buttonsRight - noneWidth - NRMSpaceS - allWidth - NRMSpaceS;
+    CGFloat labelWidth = MAX(0.0, labelRight - NRMPad);
+    CGFloat textY = NRMPad + floor((header - titleLine - 2 - countLine) / 2.0);
+    NRMPlace(self.headingLabel, CGRectMake(NRMPad, textY, labelWidth, titleLine));
+    NRMPlace(self.countLabel, CGRectMake(NRMPad, textY + titleLine + 2, labelWidth, countLine));
+
+    // Content below the header is laid out at its expanded position even when
+    // folded: the card clips it, so the fold animation simply reveals it.
+    CGFloat y = NRMPad + header + NRMPad;
     if (self.domain.count == 0) {
         CGFloat h = NRMTextHeight(self.emptyLabel.text, self.emptyLabel.font, width);
-        self.emptyLabel.frame = CGRectMake(NRMPad, y, width, h);
+        NRMPlace(self.emptyLabel, CGRectMake(NRMPad, y, width, h));
         y += h;
     } else {
-        NSUInteger columns = [NRMBandGridCell columnsForWidth:bounds.size.width];
-        CGFloat tileWidth = floor((width - (columns - 1) * NRMTileSpacing) / columns);
-        CGFloat tileHeight = [NRMBandGridCell tileHeight];
+        NRMGridMetrics m = NRMGridMetricsFor(bounds.size.width, self.domain.count);
         NSUInteger index = 0;
         for (NRMBandTile *tile in self.tiles) {
             if (tile.hidden) continue;
-            NSUInteger row = index / columns, column = index % columns;
-            tile.frame = CGRectMake(NRMPad + column * (tileWidth + NRMTileSpacing),
-                y + row * (tileHeight + NRMTileSpacing), tileWidth, tileHeight);
+            NSUInteger row = index / m.columns, column = index % m.columns;
+            NRMPlace(tile, CGRectMake(NRMPad + column * (m.tileWidth + NRMTileSpacing),
+                y + row * (m.tileHeight + NRMTileSpacing), m.tileWidth, m.tileHeight));
             index++;
         }
-        NSUInteger rows = (index + columns - 1) / columns;
-        y += rows * tileHeight + (rows - 1) * NRMTileSpacing;
+        y += m.height;
     }
-    y += 12;
+    y += NRMSpaceM;
     CGFloat noteHeight = NRMTextHeight(self.noteLabel.text, self.noteLabel.font, width);
-    self.noteLabel.frame = CGRectMake(NRMPad, y, width, noteHeight);
+    NRMPlace(self.noteLabel, CGRectMake(NRMPad, y, width, noteHeight));
 }
 
 @end
@@ -808,41 +1365,31 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 @interface NRMActionCell ()
 @property (nonatomic, strong) UILabel *summary;
-@property (nonatomic, strong) UIView *dot;
-@property (nonatomic, strong) UIButton *applyButton;
-@property (nonatomic, strong) UIButton *restoreButton;
-@property (nonatomic, strong) UIActivityIndicatorView *spinner;
+@property (nonatomic, strong) NRMGlowDot *dot;
+@property (nonatomic, strong) NRMGlassButton *applyButton;
+@property (nonatomic, strong) NRMGlassButton *restoreButton;
 @end
 
 @implementation NRMActionCell
 
 + (CGFloat)buttonHeight {
-    return MAX(50.0, NRMLine(NRMHeadlineFont()) + 24.0);
+    return MAX(48.0, NRMLine(NRMButtonFont()) + 26.0);
 }
 
-+ (CGFloat)heightForKind:(NSString *)kind width:(CGFloat)width model:(id<NRMPageModel>)model {
-    return NRMPad + NRMLine(NRMFootnoteFont()) + 12 + [self buttonHeight] + 10 + MAX(44.0, NRMLine(NRMBodyFont()) + 20) + NRMPad;
++ (CGFloat)cardHeightForKind:(NSString *)kind cardWidth:(CGFloat)cardWidth model:(id<NRMPageModel>)model {
+    return NRMPad + NRMLine(NRMFootnoteFont()) + NRMSpaceM + [self buttonHeight] + NRMPad;
 }
 
 - (void)setupContent {
     self.summary = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
-    self.dot = [UIView new];
-    self.dot.layer.cornerRadius = 4.0;
-    self.applyButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.applyButton.layer.cornerRadius = 14.0;
-    self.applyButton.layer.cornerCurve = kCACornerCurveContinuous;
+    self.dot = [NRMGlowDot new];
+    self.applyButton = [NRMGlassButton new];
     [self.applyButton addTarget:self action:@selector(applyTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.restoreButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.restoreButton.layer.cornerRadius = 12.0;
-    self.restoreButton.layer.cornerCurve = kCACornerCurveContinuous;
+    self.restoreButton = [NRMGlassButton new];
     [self.restoreButton addTarget:self action:@selector(restoreTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    self.spinner.color = UIColor.whiteColor;
-    self.spinner.hidesWhenStopped = YES;
     for (UIView *view in @[ self.summary, self.dot, self.applyButton, self.restoreButton ]) {
         [self.card addSubview:view];
     }
-    [self.applyButton addSubview:self.spinner];
 }
 
 - (void)applyTapped {
@@ -855,6 +1402,7 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 - (void)reloadFromModel {
     id<NRMPageModel> model = self.model;
+    UITraitCollection *traits = self.traitCollection;
     NRMSIM *sim = model.currentSIM;
     BOOL changes = model.hasUnappliedChanges;
     BOOL usable = sim.present && sim.writable && !sim.readError;
@@ -863,51 +1411,46 @@ static NSString *NRMSIMName(NRMSIM *sim) {
         (sim.hasBaseline || sim.policy != NRMPolicyStateDefault || sim.selectedNR || sim.selectedLTE);
 
     self.summary.font = NRMFootnoteFont();
+    UIColor *dotColor;
     if (model.busy) {
         self.summary.text = NRMLocalized(@"Writing and verifying…");
-        self.dot.backgroundColor = UIColor.systemBlueColor;
+        dotColor = UIColor.systemBlueColor;
     } else if (changes) {
         self.summary.text = NRMLocalized(@"Unapplied changes");
-        self.dot.backgroundColor = UIColor.systemOrangeColor;
+        dotColor = UIColor.systemOrangeColor;
     } else if (sim.policy == NRMPolicyStateRestricted || sim.policy == NRMPolicyStateProbation) {
         self.summary.text = NRMLocalized(@"Your selection is in force");
-        self.dot.backgroundColor = UIColor.systemGreenColor;
+        dotColor = UIColor.systemGreenColor;
     } else {
         self.summary.text = NRMLocalized(@"Using the system band table");
-        self.dot.backgroundColor = UIColor.systemGrayColor;
+        dotColor = UIColor.systemGrayColor;
     }
+    [self.dot setGlowColor:dotColor traits:traits];
 
-    UIFont *headline = NRMHeadlineFont();
-    NSAttributedString *applyTitle = [[NSAttributedString alloc] initWithString:NRMLocalized(@"Apply")
-        attributes:@{ NSFontAttributeName: headline,
-                      NSForegroundColorAttributeName: canApply ? UIColor.whiteColor : UIColor.tertiaryLabelColor }];
-    [self.applyButton setAttributedTitle:applyTitle forState:UIControlStateNormal];
-    [self.applyButton setAttributedTitle:applyTitle forState:UIControlStateDisabled];
-    self.applyButton.backgroundColor = canApply ? UIColor.systemIndigoColor : UIColor.tertiarySystemFillColor;
-    self.applyButton.enabled = canApply;
-    if (model.busy) [self.spinner startAnimating]; else [self.spinner stopAnimating];
-
-    NSAttributedString *restoreTitle = [[NSAttributedString alloc] initWithString:NRMLocalized(@"Restore default")
-        attributes:@{ NSFontAttributeName: NRMBodyFont(),
-                      NSForegroundColorAttributeName: canRestore ? UIColor.systemRedColor : UIColor.tertiaryLabelColor }];
-    [self.restoreButton setAttributedTitle:restoreTitle forState:UIControlStateNormal];
-    [self.restoreButton setAttributedTitle:restoreTitle forState:UIControlStateDisabled];
-    self.restoreButton.backgroundColor = canRestore ? [UIColor.systemRedColor colorWithAlphaComponent:0.12] : UIColor.clearColor;
-    self.restoreButton.enabled = canRestore;
+    CGFloat height = [NRMActionCell buttonHeight];
+    [UIView transitionWithView:self.applyButton duration:self.applyButton.window ? 0.2 : 0.0
+                       options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
+                    animations:^{
+        [self.applyButton setTitle:NRMLocalized(@"Apply") font:NRMButtonFont() tint:canApply ? NRMAccent() : nil
+                         prominent:YES enabled:canApply height:height traits:traits];
+    } completion:nil];
+    if (model.busy) [self.applyButton.spinner startAnimating]; else [self.applyButton.spinner stopAnimating];
+    [self.restoreButton setTitle:NRMLocalized(@"Restore default") font:NRMButtonFont()
+                            tint:canRestore ? UIColor.systemRedColor : nil prominent:NO enabled:canRestore
+                          height:height traits:traits];
     [super reloadFromModel];
 }
 
 - (void)layoutCardContent:(CGRect)bounds {
     CGFloat width = bounds.size.width - NRMPad * 2;
     CGFloat line = NRMLine(self.summary.font);
-    self.dot.frame = CGRectMake(NRMPad, NRMPad + (line - 8) / 2.0, 8, 8);
-    self.summary.frame = CGRectMake(NRMPad + 14, NRMPad, width - 14, line);
-    CGFloat y = NRMPad + line + 12;
-    CGFloat applyHeight = [NRMActionCell buttonHeight];
-    self.applyButton.frame = CGRectMake(NRMPad, y, width, applyHeight);
-    self.spinner.center = CGPointMake(width - 28, applyHeight / 2.0);
-    y += applyHeight + 10;
-    self.restoreButton.frame = CGRectMake(NRMPad, y, width, MAX(44.0, NRMLine(NRMBodyFont()) + 20));
+    NRMPlace(self.dot, CGRectMake(NRMPad, NRMPad + floor((line - 8) / 2.0), 8, 8));
+    NRMPlace(self.summary, CGRectMake(NRMPad + 8 + NRMSpaceS, NRMPad, MAX(0.0, width - 8 - NRMSpaceS), line));
+    CGFloat y = NRMPad + line + NRMSpaceM;
+    CGFloat height = [NRMActionCell buttonHeight];
+    CGFloat restoreWidth = floor((width - NRMSpaceM) * 0.4);
+    NRMPlace(self.restoreButton, CGRectMake(NRMPad, y, restoreWidth, height));
+    NRMPlace(self.applyButton, CGRectMake(NRMPad + restoreWidth + NRMSpaceM, y, width - restoreWidth - NRMSpaceM, height));
 }
 
 @end
@@ -915,9 +1458,13 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 #pragma mark - About
 
 @interface NRMAboutCell ()
+@property (nonatomic, strong) NRMFoldHeader *foldHeader;
 @property (nonatomic, strong) UILabel *headingLabel;
-@property (nonatomic, strong) UILabel *versionLabel;
-@property (nonatomic, strong) UIButton *linkButton;
+@property (nonatomic, strong) NRMChip *versionChip;
+@property (nonatomic, strong) NRMPressable *linkRow;
+@property (nonatomic, strong) UIImageView *linkIcon;
+@property (nonatomic, strong) UILabel *linkLabel;
+@property (nonatomic, strong) UIImageView *linkArrow;
 @property (nonatomic, strong) UILabel *noteLabel;
 @end
 
@@ -927,25 +1474,53 @@ static NSString *NRMSIMName(NRMSIM *sim) {
     return NRMLocalized(@"NR Manager only narrows the bands iOS already enables; it never adds one. Each SIM's original table is saved on the first apply and can be restored at any time; uninstalling restores it too.");
 }
 
-+ (CGFloat)heightForKind:(NSString *)kind width:(CGFloat)width model:(id<NRMPageModel>)model {
-    return NRMPad + NRMLine(NRMHeadlineFont()) + 10 + MAX(32.0, NRMLine(NRMBodyFont()) + 8) + 8 +
-        NRMTextHeight([self note], NRMFootnoteFont(), width - NRMPad * 2) + NRMPad;
++ (CGFloat)headerHeight {
+    return MAX(NRMLine(NRMTitleFont()), NRMChipHeight());
+}
+
++ (CGFloat)linkHeight {
+    return MAX(44.0, NRMLine(NRMBodyFont()) + 20.0);
+}
+
++ (CGFloat)cardHeightForKind:(NSString *)kind cardWidth:(CGFloat)cardWidth model:(id<NRMPageModel>)model {
+    CGFloat height = NRMPad + [self headerHeight];
+    if ([model isSectionCollapsed:kind]) return height + NRMPad;
+    return height + NRMPad + [self linkHeight] + NRMSpaceM +
+        NRMTextHeight([self note], NRMFootnoteFont(), cardWidth - NRMPad * 2) + NRMPad;
 }
 
 - (void)setupContent {
-    self.headingLabel = NRMLabel(NRMHeadlineFont(), UIColor.labelColor, 1);
-    self.versionLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
-    self.versionLabel.textAlignment = NSTextAlignmentRight;
+    self.foldHeader = [NRMFoldHeader new];
+    [self.foldHeader addTarget:self action:@selector(foldTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.headingLabel = NRMLabel(NRMTitleFont(), UIColor.labelColor, 1);
+    self.versionChip = [NRMChip new];
     self.noteLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 0);
-    self.linkButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.linkButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    [self.linkButton setImage:[UIImage systemImageNamed:@"chevron.left.forwardslash.chevron.right"] forState:UIControlStateNormal];
-    self.linkButton.imageEdgeInsets = UIEdgeInsetsMake(0, 0, 0, 8);
-    self.linkButton.titleEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 0);
-    [self.linkButton addTarget:self action:@selector(openLink) forControlEvents:UIControlEventTouchUpInside];
-    for (UIView *view in @[ self.headingLabel, self.versionLabel, self.noteLabel, self.linkButton ]) {
+    self.linkRow = [NRMPressable new];
+    self.linkRow.layer.cornerRadius = NRMInnerRadius;
+    self.linkRow.layer.cornerCurve = kCACornerCurveContinuous;
+    self.linkRow.accessibilityLabel = @"github.com/doimty/NRManager";
+    [self.linkRow addTarget:self action:@selector(openLink) forControlEvents:UIControlEventTouchUpInside];
+    self.linkIcon = [[UIImageView alloc] initWithImage:NRMSymbol(@"chevron.left.forwardslash.chevron.right", 14, UIImageSymbolWeightSemibold)];
+    self.linkIcon.contentMode = UIViewContentModeCenter;
+    self.linkLabel = NRMLabel(NRMBodyFont(), UIColor.labelColor, 1);
+    self.linkArrow = [[UIImageView alloc] initWithImage:NRMSymbol(@"arrow.up.right", 12, UIImageSymbolWeightSemibold)];
+    self.linkArrow.contentMode = UIViewContentModeCenter;
+    self.linkArrow.tintColor = UIColor.tertiaryLabelColor;
+    for (UIView *view in @[ self.linkIcon, self.linkLabel, self.linkArrow ]) {
+        view.userInteractionEnabled = NO;
+        [self.linkRow addSubview:view];
+    }
+    for (UIView *view in @[ self.foldHeader, self.headingLabel, self.versionChip, self.linkRow, self.noteLabel ]) {
         [self.card addSubview:view];
     }
+}
+
+- (void)foldTapped {
+    [self.model toggleSectionCollapsed:self.kind];
+    BOOL collapsed = [self.model isSectionCollapsed:self.kind];
+    [self.foldHeader setCollapsed:collapsed animated:YES];
+    self.linkRow.accessibilityElementsHidden = collapsed;
+    self.noteLabel.accessibilityElementsHidden = collapsed;
 }
 
 - (void)openLink {
@@ -953,27 +1528,47 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 }
 
 - (void)reloadFromModel {
-    self.headingLabel.font = NRMHeadlineFont();
-    self.versionLabel.font = NRMFootnoteFont();
+    UITraitCollection *traits = self.traitCollection;
+    BOOL collapsed = [self.model isSectionCollapsed:self.kind];
+    self.headingLabel.font = NRMTitleFont();
     self.noteLabel.font = NRMFootnoteFont();
+    self.linkLabel.font = NRMBodyFont();
     self.headingLabel.text = NRMLocalized(@"About");
-    self.versionLabel.text = [NSString stringWithFormat:NRMLocalized(@"Version %@"), @NRM_VERSION];
+    [self.versionChip setText:[NSString stringWithFormat:NRMLocalized(@"Version %@"), @NRM_VERSION]
+                        color:UIColor.secondaryLabelColor traits:traits];
     self.noteLabel.text = [NRMAboutCell note];
-    self.linkButton.titleLabel.font = NRMBodyFont();
-    [self.linkButton setTitle:@"github.com/doimty/NRManager" forState:UIControlStateNormal];
+    self.linkLabel.text = @"github.com/doimty/NRManager";
+    self.linkIcon.tintColor = NRMAccent();
+    NRMStyleGlass(self.linkRow, traits);
+    self.foldHeader.accessibilityLabel = self.headingLabel.text;
+    [self.foldHeader setCollapsed:collapsed animated:NO];
+    self.linkRow.accessibilityElementsHidden = collapsed;
+    self.noteLabel.accessibilityElementsHidden = collapsed;
     [super reloadFromModel];
 }
 
 - (void)layoutCardContent:(CGRect)bounds {
     CGFloat width = bounds.size.width - NRMPad * 2;
-    CGFloat line = NRMLine(self.headingLabel.font);
-    self.headingLabel.frame = CGRectMake(NRMPad, NRMPad, width / 2, line);
-    self.versionLabel.frame = CGRectMake(NRMPad + width / 2, NRMPad, width / 2, line);
-    CGFloat y = NRMPad + line + 10;
-    CGFloat linkHeight = MAX(32.0, NRMLine(NRMBodyFont()) + 8);
-    self.linkButton.frame = CGRectMake(NRMPad, y, width, linkHeight);
-    y += linkHeight + 8;
-    self.noteLabel.frame = CGRectMake(NRMPad, y, width, NRMTextHeight(self.noteLabel.text, self.noteLabel.font, width));
+    CGFloat header = [NRMAboutCell headerHeight];
+    CGFloat right = bounds.size.width - NRMPad;
+    NRMPlace(self.foldHeader, CGRectMake(0, 0, bounds.size.width, NRMPad * 2 + header));
+    NRMPlace(self.foldHeader.chevron, CGRectMake(right - 16, NRMPad + floor((header - 20) / 2.0), 16, 20));
+    CGSize chip = [NRMChip sizeForText:self.versionChip.label.text ?: @""];
+    CGFloat chipRight = right - 16 - NRMSpaceM;
+    NRMPlace(self.versionChip, CGRectMake(chipRight - chip.width, NRMPad + floor((header - chip.height) / 2.0), chip.width, chip.height));
+    CGFloat titleLine = NRMLine(self.headingLabel.font);
+    NRMPlace(self.headingLabel, CGRectMake(NRMPad, NRMPad + floor((header - titleLine) / 2.0),
+        MAX(0.0, chipRight - chip.width - NRMSpaceS - NRMPad), titleLine));
+    CGFloat y = NRMPad + header + NRMPad;
+    CGFloat linkHeight = [NRMAboutCell linkHeight];
+    NRMPlace(self.linkRow, CGRectMake(NRMPad, y, width, linkHeight));
+    NRMPlace(self.linkIcon, CGRectMake(NRMSpaceM, 0, 22, linkHeight));
+    NRMPlace(self.linkArrow, CGRectMake(width - NRMSpaceM - 16, 0, 16, linkHeight));
+    CGFloat linkLine = NRMLine(self.linkLabel.font);
+    NRMPlace(self.linkLabel, CGRectMake(NRMSpaceM + 22 + NRMSpaceS, floor((linkHeight - linkLine) / 2.0),
+        MAX(0.0, width - (NRMSpaceM + 22 + NRMSpaceS) - NRMSpaceM - 16 - NRMSpaceS), linkLine));
+    y += linkHeight + NRMSpaceM;
+    NRMPlace(self.noteLabel, CGRectMake(NRMPad, y, width, NRMTextHeight(self.noteLabel.text, self.noteLabel.font, width)));
 }
 
 @end

@@ -40,6 +40,12 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
 @property (nonatomic, strong, nullable) UIColor *transientColor;
 @property (nonatomic, strong) NSTimer *servingTimer;
 @property (nonatomic, assign) BOOL observing;
+@property (nonatomic, strong) NSUserDefaults *uiDefaults;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *collapsed; // kind -> folded
+@property (nonatomic, assign) CGFloat measuredWidth;      // contentView width cells really laid out at
+@property (nonatomic, assign) CGFloat measuredTableWidth; // table width at that time
+@property (nonatomic, assign) CGFloat heightWidth;        // width the current row heights were computed for
+@property (nonatomic, assign) BOOL heightUpdatePending;
 @end
 
 @implementation NRMRootListController
@@ -105,13 +111,17 @@ static Class NRMCellClassForKind(NSString *kind) {
     self.watching = [NSMutableDictionary dictionary];
     self.servingSamples = @[];
     self.sims = @[];
+    [self loadFoldState];
     UITableView *table = self.table;
     table.separatorStyle = UITableViewCellSeparatorStyleNone;
     table.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    [self installBackdrop];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(servingUpdated:)
         name:NRMServingDidUpdateNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(foreground:)
         name:UIApplicationWillEnterForegroundNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(contentSizeChanged:)
+        name:UIContentSizeCategoryDidChangeNotification object:nil];
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), (__bridge const void *)self,
         NRMStateChangedCallback, (__bridge CFStringRef)NRMStateDidChangeNotification, NULL,
         CFNotificationSuspensionBehaviorDeliverImmediately);
@@ -121,7 +131,82 @@ static Class NRMCellClassForKind(NSString *kind) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [self installBackdrop];
     [self startServingTimer];
+}
+
+/// Soft gradient behind the frosted cards. Controller-level only; cells never
+/// touch backgrounds during layout.
+- (void)installBackdrop {
+    UITableView *table = self.table;
+    if ([table.backgroundView isKindOfClass:NRMBackdropView.class]) return;
+    table.backgroundView = [NRMBackdropView new];
+}
+
+- (void)contentSizeChanged:(NSNotification *)notification {
+    if (self.isViewLoaded) [self.table reloadData];
+}
+
+#pragma mark Fold state (bundle user defaults, not the engine state file)
+
+- (void)loadFoldState {
+    NSString *suite = [NSBundle bundleForClass:self.class].bundleIdentifier ?: @"com.doimty.nrmanager.prefs";
+    self.uiDefaults = [[NSUserDefaults alloc] initWithSuiteName:suite] ?: NSUserDefaults.standardUserDefaults;
+    self.collapsed = [NSMutableDictionary dictionary];
+    // LTE is the risky one, so it starts folded; About is reference material.
+    NSDictionary *defaults = @{ NRMSectionNR: @NO, NRMSectionLTE: @YES, NRMSectionAbout: @YES };
+    for (NSString *kind in defaults) {
+        id stored = [self.uiDefaults objectForKey:[@"collapsed." stringByAppendingString:kind]];
+        self.collapsed[kind] = [stored isKindOfClass:NSNumber.class] ? stored : defaults[kind];
+    }
+}
+
+- (BOOL)isSectionCollapsed:(NSString *)kind {
+    return [self.collapsed[kind] boolValue];
+}
+
+- (void)toggleSectionCollapsed:(NSString *)kind {
+    if (!self.collapsed[kind]) return;
+    BOOL folded = ![self.collapsed[kind] boolValue];
+    self.collapsed[kind] = @(folded);
+    [self.uiDefaults setBool:folded forKey:[@"collapsed." stringByAppendingString:kind]];
+    [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+    [self updateRowHeightsAnimated:YES];
+}
+
+/// Re-reads row heights in place: no reloadData, no cell rebuild, no flicker.
+- (void)updateRowHeightsAnimated:(BOOL)animated {
+    if (!self.isViewLoaded) return;
+    UITableView *table = self.table;
+    if (animated && table.window) {
+        [table beginUpdates];
+        [table endUpdates];
+    } else {
+        [UIView performWithoutAnimation:^{
+            [table beginUpdates];
+            [table endUpdates];
+        }];
+    }
+}
+
+- (void)cellDidLayoutWithContentWidth:(CGFloat)width {
+    if (!self.isViewLoaded) return;
+    CGFloat tableWidth = self.table.bounds.size.width;
+    if (fabs(width - self.measuredWidth) < 0.5 && fabs(tableWidth - self.measuredTableWidth) < 0.5) return;
+    self.measuredWidth = width;
+    self.measuredTableWidth = tableWidth;
+    if (fabs(width - self.heightWidth) < 0.5 || self.heightUpdatePending) return;
+    // Heights were computed for a different width than the cells really got.
+    // Re-read them once, outside this layout pass. Width never depends on
+    // height, so the second pass reports the same width and this stops.
+    self.heightUpdatePending = YES;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NRMRootListController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.heightUpdatePending = NO;
+        [strongSelf updateRowHeightsAnimated:NO];
+    });
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
@@ -343,7 +428,12 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
 }
 
 - (CGFloat)contentWidthForTable:(UITableView *)tableView {
-    CGFloat width = tableView.bounds.size.width;
+    CGFloat tableWidth = tableView.bounds.size.width;
+    if (self.measuredWidth > 0) {
+        // What the cells really got, adjusted if the table has resized since.
+        return MAX(self.measuredWidth + (tableWidth - self.measuredTableWidth), 200.0);
+    }
+    CGFloat width = tableWidth;
     if (tableView.style == UITableViewStyleInsetGrouped) {
         width -= tableView.layoutMargins.left + tableView.layoutMargins.right;
     }
@@ -354,12 +444,14 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
     NSString *kind = [self sectionKindAtIndex:indexPath.section];
     Class cellClass = NRMCellClassForKind(kind);
     if (kind && [cellClass respondsToSelector:@selector(heightForKind:width:model:)]) {
-        return [cellClass heightForKind:kind width:[self contentWidthForTable:tableView] model:self];
+        CGFloat width = [self contentWidthForTable:tableView];
+        self.heightWidth = width;
+        return [cellClass heightForKind:kind width:width model:self];
     }
     return 44.0;
 }
 
-- (BOOL)sectionIsCollapsed:(NSInteger)section {
+- (BOOL)sectionIsEmpty:(NSInteger)section {
     NSString *kind = [self sectionKindAtIndex:section];
     if ([kind isEqual:NRMSectionSIM]) return self.sims.count < 2;
     if ([kind isEqual:NRMSectionBanner]) return self.bannerText.length == 0;
@@ -367,13 +459,13 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    if ([self sectionIsCollapsed:section]) return CGFLOAT_MIN;
-    return section == 0 ? 4.0 : 6.0;
+    if ([self sectionIsEmpty:section]) return CGFLOAT_MIN;
+    return section == 0 ? 4.0 : 1.0; // cards carry their own 5 pt margin: 12 pt between cards
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
-    if ([self sectionIsCollapsed:section]) return CGFLOAT_MIN;
-    return 6.0;
+    if ([self sectionIsEmpty:section]) return CGFLOAT_MIN;
+    return 1.0;
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
@@ -404,7 +496,9 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
     self.preferredUUID = self.sims[index].uuid;
     self.transientMessage = nil;
     self.transientColor = nil;
-    [self relayout];
+    // Animate in place (the selector's thumb slides); heights follow the new SIM's bands.
+    [self refreshCells];
+    [self updateRowHeightsAnimated:YES];
 }
 
 - (void)toggleBand:(NSInteger)band rat:(NRMRAT)rat {
@@ -415,9 +509,6 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
         [draft removeObject:value];
     } else {
         [draft addObject:value];
-    }
-    if (@available(iOS 10.0, *)) {
-        [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
     }
     self.transientMessage = nil;
     [self refreshCells];

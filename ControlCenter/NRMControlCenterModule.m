@@ -5,7 +5,8 @@
 // framework to re-read state (contentViewController / reconfigureView style
 // calls aborted SpringBoard on iOS 15). Refreshes only while Control Center is
 // visible: on present, every 15 s, on RAT changes, and on tap.
-// The glyph is orange while the data SIM has an NR Manager restriction.
+// The glyph is indigo (the Settings page accent) on the lit tile while the data
+// SIM has an NR Manager restriction.
 
 #import <CoreTelephony/CTTelephonyNetworkInfo.h>
 #import <UIKit/UIKit.h>
@@ -29,7 +30,9 @@ static UIImage *NRMTextGlyph(NSString *text, UIColor *color) {
     label.textAlignment = NSTextAlignmentCenter;
     label.adjustsFontSizeToFitWidth = YES;
     label.minimumScaleFactor = 0.65;
-    label.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
+    UIFont *font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
+    UIFontDescriptor *rounded = [font.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+    label.font = rounded ? [UIFont fontWithDescriptor:rounded size:16.0] : font;
     UIGraphicsBeginImageContextWithOptions(label.bounds.size, NO, 0.0);
     [label.layer renderInContext:UIGraphicsGetCurrentContext()];
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
@@ -54,6 +57,11 @@ static UIImage *NRMSymbolGlyph(UIColor *color) {
 
 static void NRMTileStateChanged(CFNotificationCenterRef center, void *observer, CFStringRef name,
                                 const void *object, CFDictionaryRef userInfo);
+
+// Same accent as the Settings page (systemIndigo, light variant: the lit tile is white).
+static UIColor *NRMTileAccent(void) {
+    return [UIColor colorWithRed:0.345 green:0.337 blue:0.839 alpha:1.0];
+}
 
 @interface CCNRManagerViewController : CCUIButtonModuleViewController
 @property (nonatomic, strong) NSTimer *refreshTimer;
@@ -153,7 +161,7 @@ static void NRMTileStateChanged(CFNotificationCenterRef center, void *observer, 
     NSDictionary *sims = NRMReadStateFile()[@"sims"];
     BOOL restricted = sample && [sims isKindOfClass:NSDictionary.class] &&
         NRMRecordIsRestricting(sims[sample[@"uuid"] ?: @""]);
-    UIColor *accent = [UIColor colorWithRed:1.0 green:0.58 blue:0.0 alpha:1.0];
+    UIColor *accent = NRMTileAccent();
     self.glyphColor = UIColor.whiteColor;
     self.selectedGlyphColor = accent;
     self.glyphImage = text.length ? NRMTextGlyph(text, UIColor.whiteColor) : NRMSymbolGlyph(UIColor.whiteColor);
@@ -164,7 +172,7 @@ static void NRMTileStateChanged(CFNotificationCenterRef center, void *observer, 
 
 - (void)buttonTapped:(id)button forEvent:(UIEvent *)event {
     self.glyphImage = NRMSymbolGlyph(UIColor.whiteColor);
-    self.selectedGlyphImage = NRMSymbolGlyph([UIColor colorWithRed:1.0 green:0.58 blue:0.0 alpha:1.0]);
+    self.selectedGlyphImage = NRMSymbolGlyph(NRMTileAccent());
     [self refresh];
 }
 

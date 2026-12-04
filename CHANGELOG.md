@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.1
+
+- UI: Settings page redesigned in frosted glass (blurred cards over a soft adaptive gradient, tinted-glass band tiles, glass capsule buttons, sliding SIM selector, glowing status dots); 5G NR / 4G LTE / About cards fold and unfold (LTE and About start folded; fold state remembered). Control Center tile uses the same indigo accent.
+  界面：设置页改为磨砂玻璃风格；5G NR / 4G LTE / 关于 可折叠（LTE 与关于默认收起，记住折叠状态）；控制中心磁贴改用相同的靛蓝色。
+- Fix: band grid cards clipped their last row (row height and layout used different widths); both now use one metrics function and the measured cell width.
+  修复：频段卡片最后一行被裁切。
+- Fix: Settings hang on open (endless layout pass from re-applying the cell background in layoutSubviews).
+  修复：打开设置时卡死。
+
 ## 2.0.0
 
 A clean rewrite of NR Manager. / NR Manager 全面重写。

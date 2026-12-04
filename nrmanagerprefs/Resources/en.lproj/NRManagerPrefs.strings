@@ -14,12 +14,14 @@
 "Cancel" = "Cancel";
 "Checking service" = "Checking service";
 "Checking service %lds" = "Checking service %lds";
+"Collapsed" = "Collapsed";
 "Confirming the network still has service. If there is none for 30 seconds the original bands are restored automatically." = "Confirming the network still has service. If there is none for 30 seconds the original bands are restored automatically.";
 "Could not apply" = "Could not apply";
 "Could not read SIM information." = "Could not read SIM information.";
 "Could not read this SIM's band table." = "Could not read this SIM's band table.";
 "Could not restore" = "Could not restore";
 "Data" = "Data";
+"Expanded" = "Expanded";
 "If the phone has no service for 30 seconds, the original bands are restored automatically." = "If the phone has no service for 30 seconds, the original bands are restored automatically.";
 "Keep at least one LTE band" = "Keep at least one LTE band";
 "Limiting LTE can leave you without service where those bands are not deployed." = "Limiting LTE can leave you without service where those bands are not deployed.";

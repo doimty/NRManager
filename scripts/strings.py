@@ -29,7 +29,9 @@ STRINGS = {
     "Could not read SIM information.": "无法读取 SIM 信息。",
     "Could not read this SIM's band table.": "无法读取这张卡的频段表。",
     "Could not restore": "无法恢复",
+    "Collapsed": "已收起",
     "Data": "数据",
+    "Expanded": "已展开",
     "If the phone has no service for 30 seconds, the original bands are restored automatically.":
         "若连续 30 秒无服务，将自动恢复原始频段。",
     "Keep at least one LTE band": "请至少保留一个 LTE 频段",

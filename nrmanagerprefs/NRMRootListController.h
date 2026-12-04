@@ -33,6 +33,14 @@ FOUNDATION_EXPORT NSString *NRMLocalized(NSString *key);
 - (void)restoreTapped;
 - (void)refreshTapped;
 - (void)openRepository;
+
+/// Fold state of a collapsible section ("nr", "lte", "about"); kept in the
+/// bundle's own user defaults, never in the engine state file.
+- (BOOL)isSectionCollapsed:(NSString *)kind;
+- (void)toggleSectionCollapsed:(NSString *)kind;
+/// Cells report the contentView width they were actually laid out at, so row
+/// heights are always computed for the width the layout really uses.
+- (void)cellDidLayoutWithContentWidth:(CGFloat)width;
 @end
 
 @interface NRMRootListController : PSListController <NRMPageModel>

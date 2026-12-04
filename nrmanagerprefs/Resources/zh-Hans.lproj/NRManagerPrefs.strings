@@ -14,12 +14,14 @@
 "Cancel" = "取消";
 "Checking service" = "检查信号中";
 "Checking service %lds" = "检查信号中 %ld 秒";
+"Collapsed" = "已收起";
 "Confirming the network still has service. If there is none for 30 seconds the original bands are restored automatically." = "正在确认网络服务。如果连续 30 秒无服务，将自动恢复原始频段。";
 "Could not apply" = "无法应用";
 "Could not read SIM information." = "无法读取 SIM 信息。";
 "Could not read this SIM's band table." = "无法读取这张卡的频段表。";
 "Could not restore" = "无法恢复";
 "Data" = "数据";
+"Expanded" = "已展开";
 "If the phone has no service for 30 seconds, the original bands are restored automatically." = "若连续 30 秒无服务，将自动恢复原始频段。";
 "Keep at least one LTE band" = "请至少保留一个 LTE 频段";
 "Limiting LTE can leave you without service where those bands are not deployed." = "限制 LTE 后，在未部署所选频段的地方可能无服务。";
