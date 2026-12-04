@@ -1,7 +1,7 @@
 Package: com.doimty.nrmanager
 Name: NR Manager
 Depends: mobilesubstrate, com.opa334.ccsupport
-Version: 2.0.4
+Version: 2.0.5
 Architecture: iphoneos-arm64
 Description: Per-SIM 5G NR / 4G LTE band restriction with automatic safety rollback, and a live serving-band Control Center tile.
 Maintainer: doimty

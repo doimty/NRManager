@@ -445,6 +445,16 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
     return MAX(width, 200.0);
 }
 
+// Preferences caches each specifier's cell, so a card scrolled back into view
+// was shown as it was last drawn (the Apply bar only caught up on the next
+// 10 s serving refresh). Bring every card up to date as it appears.
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if ([PSListController instancesRespondToSelector:@selector(tableView:willDisplayCell:forRowAtIndexPath:)]) {
+        [super tableView:tableView willDisplayCell:cell forRowAtIndexPath:indexPath];
+    }
+    if ([cell isKindOfClass:NRMCardCell.class]) [(NRMCardCell *)cell reloadFromModel];
+}
+
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     NSString *kind = [self sectionKindAtIndex:indexPath.section];
     Class cellClass = NRMCellClassForKind(kind);

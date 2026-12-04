@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.5
+
+- Fix: after picking bands, the Apply bar took several seconds to light up when it was scrolled out of view (cached cell shown stale until the next refresh).
+  修复：选完频段后“应用”按钮要等很久才亮。
+
 ## 2.0.4
 
 - UI: the header card is gone; the page uses the system large title, which folds into the bar on scroll. Version moves to About.
