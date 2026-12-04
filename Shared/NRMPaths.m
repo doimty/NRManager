@@ -120,8 +120,6 @@ NSString *NRMBootSessionUUID(void) {
     return uuid.UUIDString;
 }
 
-static const off_t NRMLogCapBytes = 64 * 1024;
-
 void NRMLog(NSString *format, ...) {
     va_list arguments;
     va_start(arguments, format);
@@ -130,6 +128,7 @@ void NRMLog(NSString *format, ...) {
 #if !defined(NRM_DAEMON)
     NSLog(@"[NRManager] %@", message);
 #else
+    static const off_t NRMLogCapBytes = 64 * 1024;
     static dispatch_queue_t queue;
     static dispatch_once_t once;
     dispatch_once(&once, ^{

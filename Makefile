@@ -1,7 +1,7 @@
-include $(THEOS)/makefiles/common.mk
-
 export TARGET = iphone:clang:latest:14.0
 export ARCHS = arm64 arm64e
+
+include $(THEOS)/makefiles/common.mk
 
 # Control Center module (read-only serving-band tile)
 BUNDLE_NAME = NRManager

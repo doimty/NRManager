@@ -84,10 +84,10 @@ jobs:
           export PATH="/opt/homebrew/opt/make/libexec/gnubin:$THEOS/bin:$PATH"
           rm -rf packages
           if [ "$THEOS_PACKAGE_SCHEME" = rootless ]; then
-            make package SYSROOT="$THEOS/sdks/iPhoneOS16.5.sdk"
+            make -k package SYSROOT="$THEOS/sdks/iPhoneOS16.5.sdk"
           else
             unset SYSROOT
-            make package
+            make -k package
           fi
 
       - name: Sanity checks

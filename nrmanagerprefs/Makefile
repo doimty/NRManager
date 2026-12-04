@@ -1,7 +1,7 @@
-include $(THEOS)/makefiles/common.mk
-
 export TARGET = iphone:clang:latest:14.0
 export ARCHS = arm64 arm64e
+
+include $(THEOS)/makefiles/common.mk
 VERSION := $(shell grep '^Version:' ../control | cut -d: -f2- | tr -d ' ')
 
 BUNDLE_NAME = NRManagerPrefs
