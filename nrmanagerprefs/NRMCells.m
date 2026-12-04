@@ -96,6 +96,11 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 #pragma mark - Base card cell
 
+@interface NRMCardCell ()
+@property (nonatomic, assign) BOOL nrmInLayout;
+@property (nonatomic, assign) BOOL nrmClearedConfiguration;
+@end
+
 @implementation NRMCardCell
 
 + (CGFloat)heightForKind:(NSString *)kind width:(CGFloat)width model:(id<NRMPageModel>)model {
@@ -126,18 +131,25 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 - (void)setupContent {
 }
 
+// Idempotent: every assignment is skipped when the value is already in place.
+// Assigning backgroundConfiguration / backgroundView marks the cell for layout,
+// so doing it unconditionally from layoutSubviews spun Settings' main thread
+// in an endless layout pass (2.0.0 hang on open).
 - (void)clearSystemBackground {
-    self.backgroundColor = UIColor.clearColor;
-    self.contentView.backgroundColor = UIColor.clearColor;
-    self.backgroundView = nil;
-    self.selectedBackgroundView = nil;
+    if (![self.backgroundColor isEqual:UIColor.clearColor]) self.backgroundColor = UIColor.clearColor;
+    if (![self.contentView.backgroundColor isEqual:UIColor.clearColor]) self.contentView.backgroundColor = UIColor.clearColor;
+    if (self.backgroundView) self.backgroundView = nil;
+    if (self.selectedBackgroundView) self.selectedBackgroundView = nil;
     if (@available(iOS 14.0, *)) {
-        self.backgroundConfiguration = [UIBackgroundConfiguration clearConfiguration];
+        if (!self.nrmClearedConfiguration) {
+            self.nrmClearedConfiguration = YES;
+            self.backgroundConfiguration = [UIBackgroundConfiguration clearConfiguration];
+        }
     }
-    self.textLabel.hidden = YES;
-    self.detailTextLabel.hidden = YES;
-    self.imageView.hidden = YES;
-    self.accessoryType = UITableViewCellAccessoryNone;
+    if (!self.textLabel.hidden) self.textLabel.hidden = YES;
+    if (!self.detailTextLabel.hidden) self.detailTextLabel.hidden = YES;
+    if (!self.imageView.hidden) self.imageView.hidden = YES;
+    if (self.accessoryType != UITableViewCellAccessoryNone) self.accessoryType = UITableViewCellAccessoryNone;
 }
 
 - (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier {
@@ -154,10 +166,13 @@ static NSString *NRMSIMName(NRMSIM *sim) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    [self clearSystemBackground];
-    self.card.hidden = ![self drawsCard];
-    self.card.frame = self.contentView.bounds;
+    if (self.nrmInLayout) return;
+    self.nrmInLayout = YES;
+    BOOL hide = ![self drawsCard];
+    if (self.card.hidden != hide) self.card.hidden = hide;
+    if (!CGRectEqualToRect(self.card.frame, self.contentView.bounds)) self.card.frame = self.contentView.bounds;
     [self layoutCardContent:self.card.bounds];
+    self.nrmInLayout = NO;
 }
 
 - (void)layoutCardContent:(CGRect)bounds {
