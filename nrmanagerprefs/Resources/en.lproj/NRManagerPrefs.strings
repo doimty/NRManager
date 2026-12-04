@@ -78,3 +78,7 @@
 "error.simUnavailable" = "This SIM is not available right now.";
 "iOS reset the band table (reboot or carrier update). The daemon re-applies it automatically, or tap Apply." = "iOS reset the band table (reboot or carrier update). The daemon re-applies it automatically, or tap Apply.";
 "in use" = "in use";
+
+"Jailbreak source" = "Jailbreak source";
+"Author" = "Author";
+"Source code" = "Source code";

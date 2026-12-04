@@ -78,3 +78,7 @@
 "error.simUnavailable" = "这张 SIM 卡当前不可用。";
 "iOS reset the band table (reboot or carrier update). The daemon re-applies it automatically, or tap Apply." = "频段表被 iOS 还原（重启或运营商更新）。守护进程会自动重新应用，也可点按“应用”。";
 "in use" = "使用中";
+
+"Jailbreak source" = "越狱源";
+"Author" = "作者";
+"Source code" = "仓库";

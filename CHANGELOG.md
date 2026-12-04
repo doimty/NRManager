@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.4
+
+- UI: the header card is gone; the page uses the system large title, which folds into the bar on scroll. Version moves to About.
+  界面：去掉顶部大图卡片，改用系统大标题（滚动时收进顶栏），版本号放在“关于”。
+- About lists the jailbreak source (doimty.github.io), the author and the repository.
+  “关于”新增越狱源、作者、仓库。
+
 ## 2.0.3
 
 - Fix: right after Apply the page could say "Unapplied changes" until reopened.

@@ -33,6 +33,7 @@ FOUNDATION_EXPORT NSString *NRMLocalized(NSString *key);
 - (void)restoreTapped;
 - (void)refreshTapped;
 - (void)openRepository;
+- (void)openURLString:(NSString *)string;
 
 /// Fold state of a collapsible section ("nr", "lte", "about"); kept in the
 /// bundle's own user defaults, never in the engine state file.

@@ -57,7 +57,6 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
     if (!_specifiers) {
         NSMutableArray *specifiers = [NSMutableArray array];
         NSArray *sections = @[
-            @[ NRMSectionHeader, NRMHeaderCell.class ],
             @[ NRMSectionSIM, NRMSIMSelectorCell.class ],
             @[ NRMSectionStatus, NRMStatusCell.class ],
             @[ NRMSectionBanner, NRMBannerCell.class ],
@@ -109,6 +108,9 @@ static Class NRMCellClassForKind(NSString *kind) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"NR Manager";
+    // Large system title that folds into the bar on scroll (replaces the old
+    // header card, which repeated the name).
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
     self.drafts = [NSMutableDictionary dictionary];
     self.watching = [NSMutableDictionary dictionary];
     self.servingSamples = @[];
@@ -529,6 +531,11 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
 - (void)refreshTapped {
     [[NRMServing shared] refreshWithCompletion:nil];
     [self reloadModel];
+}
+
+- (void)openURLString:(NSString *)string {
+    NSURL *url = string.length ? [NSURL URLWithString:string] : nil;
+    if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
 }
 
 - (void)openRepository {

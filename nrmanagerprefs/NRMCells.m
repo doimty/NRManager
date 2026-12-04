@@ -10,7 +10,7 @@
 #import "../Shared/NRMServing.h"
 
 #ifndef NRM_VERSION
-#define NRM_VERSION "2.0.3"
+#define NRM_VERSION "2.0.4"
 #endif
 
 // Spacing scale: 8 / 12 / 16 / 20. Radii: card 22, inner element 12, capsules
@@ -1481,14 +1481,24 @@ static NRMGridMetrics NRMGridMetricsFor(CGFloat cardWidth, NSUInteger count) {
 @property (nonatomic, strong) NRMFoldHeader *foldHeader;
 @property (nonatomic, strong) UILabel *headingLabel;
 @property (nonatomic, strong) NRMChip *versionChip;
-@property (nonatomic, strong) NRMPressable *linkRow;
-@property (nonatomic, strong) UIImageView *linkIcon;
-@property (nonatomic, strong) UILabel *linkLabel;
-@property (nonatomic, strong) UIImageView *linkArrow;
+@property (nonatomic, strong) NSArray<NRMPressable *> *linkRows;
+@property (nonatomic, strong) NSArray<UIImageView *> *linkIcons;
+@property (nonatomic, strong) NSArray<UILabel *> *linkTitles;
+@property (nonatomic, strong) NSArray<UILabel *> *linkValues;
+@property (nonatomic, strong) NSArray<UIImageView *> *linkArrows;
 @property (nonatomic, strong) UILabel *noteLabel;
 @end
 
 @implementation NRMAboutCell
+
+/// symbol, title key, shown value, URL
++ (NSArray<NSArray<NSString *> *> *)links {
+    return @[
+        @[ @"shippingbox.fill", @"Jailbreak source", @"doimty.github.io", @"https://doimty.github.io/" ],
+        @[ @"person.crop.circle.fill", @"Author", @"doimty", @"https://github.com/doimty" ],
+        @[ @"chevron.left.forwardslash.chevron.right", @"Source code", @"github.com/doimty/NRManager", @"https://github.com/doimty/NRManager" ],
+    ];
+}
 
 + (NSString *)note {
     return NRMLocalized(@"NR Manager only narrows the bands iOS already enables; it never adds one. Each SIM's original table is saved on the first apply and can be restored at any time; uninstalling restores it too.");
@@ -1499,13 +1509,14 @@ static NRMGridMetrics NRMGridMetricsFor(CGFloat cardWidth, NSUInteger count) {
 }
 
 + (CGFloat)linkHeight {
-    return MAX(44.0, NRMLine(NRMBodyFont()) + 20.0);
+    return MAX(52.0, NRMLine(NRMBodyFont()) + NRMLine(NRMFootnoteFont()) + 16.0);
 }
 
 + (CGFloat)cardHeightForKind:(NSString *)kind cardWidth:(CGFloat)cardWidth model:(id<NRMPageModel>)model {
     CGFloat height = NRMPad + [self headerHeight];
     if ([model isSectionCollapsed:kind]) return height + NRMPad;
-    return height + NRMPad + [self linkHeight] + NRMSpaceM +
+    NSUInteger n = [self links].count;
+    return height + NRMPad + n * [self linkHeight] + (n - 1) * NRMSpaceS + NRMSpaceM +
         NRMTextHeight([self note], NRMFootnoteFont(), cardWidth - NRMPad * 2) + NRMPad;
 }
 
@@ -1515,36 +1526,52 @@ static NRMGridMetrics NRMGridMetricsFor(CGFloat cardWidth, NSUInteger count) {
     self.headingLabel = NRMLabel(NRMTitleFont(), UIColor.labelColor, 1);
     self.versionChip = [NRMChip new];
     self.noteLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 0);
-    self.linkRow = [NRMPressable new];
-    self.linkRow.layer.cornerRadius = NRMInnerRadius;
-    self.linkRow.layer.cornerCurve = kCACornerCurveContinuous;
-    self.linkRow.accessibilityLabel = @"github.com/doimty/NRManager";
-    [self.linkRow addTarget:self action:@selector(openLink) forControlEvents:UIControlEventTouchUpInside];
-    self.linkIcon = [[UIImageView alloc] initWithImage:NRMSymbol(@"chevron.left.forwardslash.chevron.right", 14, UIImageSymbolWeightSemibold)];
-    self.linkIcon.contentMode = UIViewContentModeCenter;
-    self.linkLabel = NRMLabel(NRMBodyFont(), UIColor.labelColor, 1);
-    self.linkArrow = [[UIImageView alloc] initWithImage:NRMSymbol(@"arrow.up.right", 12, UIImageSymbolWeightSemibold)];
-    self.linkArrow.contentMode = UIViewContentModeCenter;
-    self.linkArrow.tintColor = UIColor.tertiaryLabelColor;
-    for (UIView *view in @[ self.linkIcon, self.linkLabel, self.linkArrow ]) {
-        view.userInteractionEnabled = NO;
-        [self.linkRow addSubview:view];
+    NSMutableArray *rows = [NSMutableArray array], *icons = [NSMutableArray array], *titles = [NSMutableArray array],
+                   *values = [NSMutableArray array], *arrows = [NSMutableArray array];
+    NSArray *links = [NRMAboutCell links];
+    for (NSUInteger i = 0; i < links.count; i++) {
+        NRMPressable *row = [NRMPressable new];
+        row.tag = (NSInteger)i;
+        row.layer.cornerRadius = NRMInnerRadius;
+        row.layer.cornerCurve = kCACornerCurveContinuous;
+        [row addTarget:self action:@selector(linkTapped:) forControlEvents:UIControlEventTouchUpInside];
+        UIImageView *icon = [[UIImageView alloc] initWithImage:NRMSymbol(links[i][0], 15, UIImageSymbolWeightSemibold)];
+        icon.contentMode = UIViewContentModeCenter;
+        UILabel *title = NRMLabel(NRMBodyFont(), UIColor.labelColor, 1);
+        UILabel *value = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
+        UIImageView *arrow = [[UIImageView alloc] initWithImage:NRMSymbol(@"arrow.up.right", 12, UIImageSymbolWeightSemibold)];
+        arrow.contentMode = UIViewContentModeCenter;
+        arrow.tintColor = UIColor.tertiaryLabelColor;
+        for (UIView *view in @[ icon, title, value, arrow ]) {
+            view.userInteractionEnabled = NO;
+            [row addSubview:view];
+        }
+        [rows addObject:row]; [icons addObject:icon]; [titles addObject:title]; [values addObject:value]; [arrows addObject:arrow];
     }
-    for (UIView *view in @[ self.foldHeader, self.headingLabel, self.versionChip, self.linkRow, self.noteLabel ]) {
+    self.linkRows = rows; self.linkIcons = icons; self.linkTitles = titles; self.linkValues = values; self.linkArrows = arrows;
+    for (UIView *view in @[ self.foldHeader, self.headingLabel, self.versionChip, self.noteLabel ]) {
         [self.card addSubview:view];
     }
+    for (UIView *view in rows) [self.card addSubview:view];
+}
+
+- (void)setLinksHidden:(BOOL)collapsed {
+    for (UIView *view in self.linkRows) view.accessibilityElementsHidden = collapsed;
+    self.noteLabel.accessibilityElementsHidden = collapsed;
 }
 
 - (void)foldTapped {
     [self.model toggleSectionCollapsed:self.kind];
     BOOL collapsed = [self.model isSectionCollapsed:self.kind];
     [self.foldHeader setCollapsed:collapsed animated:YES];
-    self.linkRow.accessibilityElementsHidden = collapsed;
-    self.noteLabel.accessibilityElementsHidden = collapsed;
+    [self setLinksHidden:collapsed];
 }
 
-- (void)openLink {
-    [self.model openRepository];
+- (void)linkTapped:(UIControl *)sender {
+    NSArray *links = [NRMAboutCell links];
+    if (sender.tag >= 0 && sender.tag < (NSInteger)links.count) {
+        [self.model openURLString:links[sender.tag][3]];
+    }
 }
 
 - (void)reloadFromModel {
@@ -1552,18 +1579,23 @@ static NRMGridMetrics NRMGridMetricsFor(CGFloat cardWidth, NSUInteger count) {
     BOOL collapsed = [self.model isSectionCollapsed:self.kind];
     self.headingLabel.font = NRMTitleFont();
     self.noteLabel.font = NRMFootnoteFont();
-    self.linkLabel.font = NRMBodyFont();
     self.headingLabel.text = NRMLocalized(@"About");
     [self.versionChip setText:[NSString stringWithFormat:NRMLocalized(@"Version %@"), @NRM_VERSION]
                         color:UIColor.secondaryLabelColor traits:traits];
     self.noteLabel.text = [NRMAboutCell note];
-    self.linkLabel.text = @"github.com/doimty/NRManager";
-    self.linkIcon.tintColor = NRMAccent();
-    NRMStyleGlass(self.linkRow, traits);
+    NSArray *links = [NRMAboutCell links];
+    for (NSUInteger i = 0; i < links.count; i++) {
+        self.linkTitles[i].font = NRMBodyFont();
+        self.linkValues[i].font = NRMFootnoteFont();
+        self.linkTitles[i].text = NRMLocalized(links[i][1]);
+        self.linkValues[i].text = links[i][2];
+        self.linkIcons[i].tintColor = NRMAccent();
+        self.linkRows[i].accessibilityLabel = [NSString stringWithFormat:@"%@, %@", self.linkTitles[i].text, links[i][2]];
+        NRMStyleGlass(self.linkRows[i], traits);
+    }
     self.foldHeader.accessibilityLabel = self.headingLabel.text;
     [self.foldHeader setCollapsed:collapsed animated:NO];
-    self.linkRow.accessibilityElementsHidden = collapsed;
-    self.noteLabel.accessibilityElementsHidden = collapsed;
+    [self setLinksHidden:collapsed];
     [super reloadFromModel];
 }
 
@@ -1580,14 +1612,20 @@ static NRMGridMetrics NRMGridMetricsFor(CGFloat cardWidth, NSUInteger count) {
     NRMPlace(self.headingLabel, CGRectMake(NRMPad, NRMPad + floor((header - titleLine) / 2.0),
         MAX(0.0, chipRight - chip.width - NRMSpaceS - NRMPad), titleLine));
     CGFloat y = NRMPad + header + NRMPad;
-    CGFloat linkHeight = [NRMAboutCell linkHeight];
-    NRMPlace(self.linkRow, CGRectMake(NRMPad, y, width, linkHeight));
-    NRMPlace(self.linkIcon, CGRectMake(NRMSpaceM, 0, 22, linkHeight));
-    NRMPlace(self.linkArrow, CGRectMake(width - NRMSpaceM - 16, 0, 16, linkHeight));
-    CGFloat linkLine = NRMLine(self.linkLabel.font);
-    NRMPlace(self.linkLabel, CGRectMake(NRMSpaceM + 22 + NRMSpaceS, floor((linkHeight - linkLine) / 2.0),
-        MAX(0.0, width - (NRMSpaceM + 22 + NRMSpaceS) - NRMSpaceM - 16 - NRMSpaceS), linkLine));
-    y += linkHeight + NRMSpaceM;
+    CGFloat h = [NRMAboutCell linkHeight];
+    CGFloat textX = NRMSpaceM + 24 + NRMSpaceM;
+    CGFloat textW = MAX(0.0, width - textX - NRMSpaceM - 16 - NRMSpaceS);
+    for (NSUInteger i = 0; i < self.linkRows.count; i++) {
+        NRMPlace(self.linkRows[i], CGRectMake(NRMPad, y, width, h));
+        NRMPlace(self.linkIcons[i], CGRectMake(NRMSpaceM, 0, 24, h));
+        NRMPlace(self.linkArrows[i], CGRectMake(width - NRMSpaceM - 16, 0, 16, h));
+        CGFloat l1 = NRMLine(self.linkTitles[i].font), l2 = NRMLine(self.linkValues[i].font);
+        CGFloat top = floor((h - l1 - l2 - 2) / 2.0);
+        NRMPlace(self.linkTitles[i], CGRectMake(textX, top, textW, l1));
+        NRMPlace(self.linkValues[i], CGRectMake(textX, top + l1 + 2, textW, l2));
+        y += h + NRMSpaceS;
+    }
+    y += NRMSpaceM - NRMSpaceS;
     NRMPlace(self.noteLabel, CGRectMake(NRMPad, y, width, NRMTextHeight(self.noteLabel.text, self.noteLabel.font, width)));
 }
 
