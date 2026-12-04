@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.6
+
+- Fix: 2.0.5 gave every card the height of the one above it (section table still listed the removed header), so cards were cut off and the 5G card vanished.
+  修复：2.0.5 卡片高度错位、5G 卡片消失。
+
 ## 2.0.5
 
 - Fix: after picking bands, the Apply bar took several seconds to light up when it was scrolled out of view (cached cell shown stale until the next refresh).

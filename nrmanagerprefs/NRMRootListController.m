@@ -98,7 +98,7 @@ static Class NRMCellClassForKind(NSString *kind) {
 }
 
 - (NSString *)sectionKindAtIndex:(NSInteger)section {
-    NSArray *kinds = @[ NRMSectionHeader, NRMSectionSIM, NRMSectionStatus, NRMSectionBanner,
+    NSArray *kinds = @[ NRMSectionSIM, NRMSectionStatus, NRMSectionBanner,
                         NRMSectionNR, NRMSectionLTE, NRMSectionAction, NRMSectionAbout ];
     return section >= 0 && section < (NSInteger)kinds.count ? kinds[section] : nil;
 }
