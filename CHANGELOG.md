@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.3
+
+- Fix: right after Apply the page could say "Unapplied changes" until reopened.
+  修复：应用后仍提示“有未应用的更改”，需退出重进才刷新。
+- Fix: status banner icon and text are now vertically centred.
+  修复：状态横幅图标与文字未对齐。
+
 ## 2.0.2
 
 - Fix: no button on the Settings page responded (Preferences switched off interaction on the static rows hosting the controls).

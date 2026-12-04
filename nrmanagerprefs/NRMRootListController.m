@@ -30,6 +30,7 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
 @property (nonatomic, copy) NSArray<NRMSIM *> *sims;
 @property (nonatomic, assign) NSInteger currentIndex;
 @property (nonatomic, assign) BOOL busy;
+@property (nonatomic, strong) NSMutableSet<NSString *> *justApplied;
 @property (nonatomic, assign) BOOL loaded;
 @property (nonatomic, copy, nullable) NSString *loadError;
 @property (nonatomic, copy) NSArray<NSDictionary *> *servingSamples;
@@ -280,11 +281,12 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
         }
         strongSelf.currentIndex = index;
         for (NRMSIM *sim in sims) {
-            [strongSelf resetDraftForSIM:sim force:NO];
+            [strongSelf resetDraftForSIM:sim force:[strongSelf.justApplied containsObject:sim.uuid]];
             if (sim.policy == NRMPolicyStateProbation && !strongSelf.watching[sim.uuid]) {
                 [strongSelf startWatchForSIM:sim.uuid];
             }
         }
+        [strongSelf.justApplied removeAllObjects];
         [strongSelf.table reloadData];
     }];
 }
@@ -599,7 +601,15 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
         strongSelf.busy = NO;
         if ([result[NRMResultSuccessKey] boolValue]) {
             [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
-            strongSelf.drafts[sim.uuid] = nil;
+            // Keep the applied selection as the draft. Clearing it let a refresh
+            // that ran before reloadModel finished rebuild the draft from the
+            // pre-apply table, which then read as "Unapplied changes".
+            if (!strongSelf.justApplied) strongSelf.justApplied = [NSMutableSet set];
+            [strongSelf.justApplied addObject:sim.uuid];
+            strongSelf.drafts[sim.uuid] = [@{
+                @"nr": [NSMutableSet setWithArray:nr ?: (sim.domainNR ?: @[])],
+                @"lte": [NSMutableSet setWithArray:lte ?: (sim.domainLTE ?: @[])]
+            } mutableCopy];
             if ([result[NRMResultProbationKey] boolValue]) {
                 [strongSelf startWatchForSIM:sim.uuid];
             } else {

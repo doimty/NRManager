@@ -10,7 +10,7 @@
 #import "../Shared/NRMServing.h"
 
 #ifndef NRM_VERSION
-#define NRM_VERSION "2.0.2"
+#define NRM_VERSION "2.0.3"
 #endif
 
 // Spacing scale: 8 / 12 / 16 / 20. Radii: card 22, inner element 12, capsules
@@ -1074,8 +1074,10 @@ static const CGFloat NRMRefreshSize = 30.0;
     CGFloat textWidth = MAX(0.0, bounds.size.width - textX - NRMPad);
     CGFloat textHeight = NRMTextHeight(self.message.text, self.message.font, textWidth);
     CGFloat firstLine = NRMLine(self.message.font);
-    CGFloat top = NRMSpaceM + 1;
-    NRMPlace(self.symbol, CGRectMake(NRMPad, top + floor((MIN(firstLine, textHeight ?: firstLine) - 22) / 2.0), 22, 22));
+    // Centre the text block in the card, and the glyph on the first line's
+    // centre (one-line banners: glyph and text share one centre line).
+    CGFloat top = floor((bounds.size.height - MAX(textHeight, firstLine)) / 2.0);
+    NRMPlace(self.symbol, CGRectMake(NRMPad, top + round(firstLine / 2.0 - 11.0), 22, 22));
     NRMPlace(self.message, CGRectMake(textX, top, textWidth, textHeight));
 }
 
