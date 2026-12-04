@@ -1,27 +1,45 @@
 # NR Manager
 
-NR Manager is a Control Center module for selecting allowed NR bands and viewing the actual serving network. It narrows only the NR band list selected by the user, keeps LTE available as fallback, and publishes the source code at [NR Manager source repository](https://github.com/doimty/NRManager).
+按 SIM 卡限制 iPhone 的 5G NR / 4G LTE 频段，并在控制中心显示当前驻留频段。
+Per-SIM 5G NR / 4G LTE band restriction for jailbroken iPhones, plus a Control Center tile showing the serving band.
 
-## What it does
+## 中文
 
-- Select one or more NR bands that are already both enabled by iOS and supported by the modem.
-- Apply the selection through the existing reversible policy switch.
-- Leave LTE and every other non-NR band list unchanged.
-- Show requested policy, verified applied policy, and fresh serving RAT/band as separate states.
-- Retain the original complete configuration so disabling the policy, recovering from an interrupted operation, removing the package, or downgrading can restore it safely.
-- Support dual-SIM devices by selecting the current data subscription on first enable and retaining that subscription identity for later verification and restore.
+- **逐频段选择**：在“设置 › NR Manager”中，为每张卡分别勾选要保留的 5G 与 4G 频段（只能在 iOS 已启用且基带支持的范围内缩小）。
+  - 全选 = 不限制该制式；5G 全部取消 = 关闭这张卡的 5G；4G 至少保留一个频段。
+- **一键应用**：一次写入完整频段表并回读校验；已启用时可直接修改再应用。
+- **安全回滚**：缩小 LTE 或关闭 5G 后，若连续 30 秒无服务，自动恢复原始频段并提示。
+- **恢复默认**：随时把这张卡的原始频段表写回；卸载时也会自动恢复所有卡。
+- **双卡**：每张卡独立的选择与原始频段表；状态卡片同时显示两张卡的驻留频段。
+- **守护进程**：重启或运营商更新导致系统还原频段时自动重新应用；没有任何限制时不常驻。
 
-NR Manager is a band preference, not a hard 5G or NR lock. Carrier policy, coverage, idle state, thermal state, and modem selection can still move service to another selected band or to LTE. Selecting every currently available NR band is treated as the system-default state rather than as a modem write.
+## English
 
-## Current status
+- Pick, per SIM, which 5G NR and 4G LTE bands stay enabled (a subset of what iOS enables and the modem supports — never more).
+  All selected = that RAT is left alone; no NR band = 5G off; at least one LTE band is required.
+- Apply writes the whole band table once and verifies it by read-back; edit and re-apply at any time.
+- After narrowing LTE or turning 5G off, service is watched: with no service for 30 s the original table is restored automatically.
+- Restore default puts the SIM's original table back; uninstalling restores every SIM.
+- A small event-driven daemon re-applies your selection when iOS resets the table (reboot, carrier update) and exits when nothing is restricted.
 
-Version 1.6.4 is under source validation. Rootless and roothide packages are not release-ready until the pinned Xcode 15.4 cloud builds and the device acceptance checklist pass. The formal package includes the Control Center module, Settings interface, and automatic maintenance. The standalone LiveCC target remains an isolated read-only prototype and is not a deliverable package.
+## Requirements / 环境
 
-The first end-to-end acceptance was performed on `iPhone14,3` running iOS 15.1.1 (`19B81`). That device is recorded evidence, not a compatibility allowlist. Runtime checks validate the private CoreTelephony ABI, the target subscription, fresh active and supported NR capabilities, and every modem write by complete read-back.
+iOS 15 (tested on iPhone14,3 / iOS 15.1.1, Dopamine roothide), dual-SIM supported. Depends on CCSupport.
+Packages: `roothide` (primary) and `rootless`, arm64 + arm64e, built by GitHub Actions (`.github/workflows/build.yml`).
 
-## Checks
+## Layout / 结构
 
-```sh
-python3 -m unittest discover -s tests -v
-python3 scripts/verify_release_source.py --repo .
-```
+| Path | |
+|---|---|
+| `Shared/NRMCore.c` | Pure band-selection, rollback and back-off rules (unit tested) |
+| `Shared/NRMEngine.m` | Per-SIM apply / restore / probation / migration, single state file |
+| `Shared/NRMTelephony.m`, `NRMServing.m` | CoreTelephony access, serving-cell reader |
+| `nrmanagerprefs/` | Settings page |
+| `ControlCenter/` | Control Center tile |
+| `maintenance-daemon/` | Event-driven LaunchDaemon |
+| `package-actions/` | postinst / prerm templates |
+| `tests/` | `python3 -m unittest discover -s tests` |
+
+Files written on the device: `Preferences/com.doimty.nrmanager.plist` (state), `Preferences/com.doimty.nrmanager.lock`, and a 64 KB rotating log at `/var/tmp/com.doimty.nrmanager.log` (all inside the jailbreak root).
+
+See [CHANGELOG.md](CHANGELOG.md).

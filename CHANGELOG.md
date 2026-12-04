@@ -1,0 +1,29 @@
+# Changelog
+
+## 2.0.0
+
+A clean rewrite of NR Manager. / NR Manager 全面重写。
+
+### New / 新功能
+- **Per-band restriction for both 5G NR and 4G LTE**, chosen from the bands iOS already enables and the modem supports. Only ever narrows; never adds a band.
+  **5G NR 与 4G LTE 均可逐频段限制**，只能在 iOS 已启用且基带支持的范围内缩小，绝不新增频段。
+- **Full dual-SIM support**: each SIM (keyed by its subscription UUID) has its own selection, original-table baseline, apply / restore and safety rollback.
+  **完整双卡支持**：每张卡独立的选择、原始频段表、应用/恢复与安全回滚。
+- **Edit while enabled**: one Apply rebuilds the table from the saved original intersected with the new selection, in a single verified write. No off/on round trip.
+  **启用中可直接修改**：一次“应用”即从原始表与新选择重建并校验，无需先关再开。
+- **Safety rollback**: after a change that narrows LTE or turns 5G off, service is watched; with no service for 30 s the original table is restored automatically and you are told why.
+  **安全回滚**：缩小 LTE 或关闭 5G 后会检查信号，连续 30 秒无服务即自动恢复原始频段并提示原因。
+- **New Settings page**: header card, live per-SIM status chips, SIM switcher with data badge, colored band tiles with frequency hints, a clear Apply / Restore bar. Dark mode and Dynamic Type.
+  **全新设置界面**：头部卡片、按卡实时状态、带“数据”标记的 SIM 切换、带频率提示的彩色频段方块、清晰的应用/恢复按钮，支持深色模式与动态字体。
+
+### Changed / 变更
+- One state file per install (`com.doimty.nrmanager.plist`) plus a lock file; the dozen pre-2.0 records are migrated (baselines first) and then deleted.
+  每个安装仅保留一个状态文件与一个锁文件；旧版本的十余个记录文件会先迁移（优先原始频段表）再删除。
+- The maintenance daemon is event-driven: it re-applies a selection iOS reset (reboot, carrier update) and recovers interrupted writes, with back-off and a per-boot cap; it exits when nothing is restricted. No polling.
+  维护守护进程改为事件驱动：系统还原频段后自动重新应用、修复被中断的写入，有退避与每次开机上限；无限制时自动退出，不再轮询。
+- Uninstalling restores every SIM's original table and removes all NR Manager files; if the restore cannot be confirmed the original tables are kept for a reinstall.
+  卸载时恢复每张卡的原始频段表并删除全部文件；若无法确认恢复，则保留原始表以便重装后恢复。
+- CI: macOS 15 / Xcode 16.4, roothide and rootless packages.
+
+### Removed / 移除
+- Design notes, the 100 KB progress log, the LiveCC prototype, release-evidence verifiers, the version ledger and ~460 KB of static grep tests, replaced by focused unit tests of the band-selection, rollback and packaging logic.
