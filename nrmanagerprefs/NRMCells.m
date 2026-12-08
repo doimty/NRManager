@@ -10,7 +10,7 @@
 #import "../Shared/NRMServing.h"
 
 #ifndef NRM_VERSION
-#define NRM_VERSION "2.0.7"
+#define NRM_VERSION "2.0.8"
 #endif
 
 // Spacing scale: 8 / 12 / 16 / 20. Radii: card 22, inner element 12, capsules

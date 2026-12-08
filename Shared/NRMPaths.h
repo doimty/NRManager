@@ -9,6 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 //   Preferences/com.doimty.nrmanager.request transient uninstall request (prerm)
 //   Preferences/com.doimty.nrmanager.result  transient answer to that request
 //   /var/tmp/com.doimty.nrmanager.log(.1)    small rotating daemon log
+//   /var/tmp/com.doimty.nrmanager.ui.log(.1) same, for SpringBoard and Settings
 //
 // Preferences means <jbroot>/var/mobile/Library/Preferences on roothide and the
 // real /var/mobile/Library/Preferences on rootless.
@@ -23,6 +24,7 @@ FOUNDATION_EXPORT NSString *NRMLockPath(void);
 FOUNDATION_EXPORT NSString *NRMRequestPath(void);
 FOUNDATION_EXPORT NSString *NRMResultPath(void);
 FOUNDATION_EXPORT NSString *NRMLogPath(void);
+FOUNDATION_EXPORT NSString *NRMUILogPath(void);   // SpringBoard / Settings log
 
 /// Read-only view of the state file. Never nil; empty when absent or unreadable.
 FOUNDATION_EXPORT NSDictionary *NRMReadStateFile(void);

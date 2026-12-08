@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.8 (diagnostic log build)
+
+- Fix: the Control Center tiles and Settings now write their log to /var/tmp/com.doimty.nrmanager.ui.log (2.0.7 only sent it to the system log; the daemon's log is root-owned).
+  修复：控制中心按钮和设置页的日志写入 com.doimty.nrmanager.ui.log（2.0.7 没写进文件）。
+
 ## 2.0.7 (diagnostic log build)
 
 - Fix: in light mode the Settings cards no longer show a grey band (the soft shadow showed through the translucent glass); the card gets a faint dark hairline instead.
