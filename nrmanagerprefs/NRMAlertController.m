@@ -160,7 +160,7 @@ static UIColor *NRMAlertInk(UIColor *tint) {
     self.titleLabel.frame = CGRectInset(bounds, MIN(12.0, bounds.size.width / 4.0), 0);
 }
 
-- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+- (void)traitCollectionDidChange:(nullable UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     [self applyColors];
 }
@@ -324,7 +324,7 @@ static UIColor *NRMAlertInk(UIColor *tint) {
     }
 }
 
-- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+- (void)traitCollectionDidChange:(nullable UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     [self applyColors];
     [self.view setNeedsLayout];
@@ -483,7 +483,7 @@ static UIColor *NRMAlertInk(UIColor *tint) {
 
 - (BOOL)canBecomeFirstResponder { return YES; }
 
-- (NSArray<UIKeyCommand *> *)keyCommands {
+- (nullable NSArray<UIKeyCommand *> *)keyCommands {
     UIKeyCommand *escape = [UIKeyCommand keyCommandWithInput:UIKeyInputEscape modifierFlags:0 action:@selector(escapeKey)];
     UIKeyCommand *enter = [UIKeyCommand keyCommandWithInput:@"\r" modifierFlags:0 action:@selector(returnKey)];
     if (@available(iOS 15.0, *)) {
