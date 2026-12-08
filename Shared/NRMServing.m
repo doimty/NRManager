@@ -6,7 +6,7 @@
 
 NSString *const NRMServingDidUpdateNotification = @"NRMServingDidUpdateNotification";
 
-static const int64_t NRMCellMonitorTimeoutNanoseconds = 4 * NSEC_PER_SEC;
+static const NSTimeInterval NRMCellMonitorDefaultTimeout = 4.0;
 
 @protocol NRMCellClient <NSObject>
 - (void)copyCellInfo:(id)context completion:(void (^)(id cellInfo, NSError *error))completion;
@@ -59,12 +59,11 @@ static long long NRMBandNumber(id value) {
 
 // One bounded asynchronous CoreTelephony call. YES when the callback arrived in
 // time. A callback that never arrives poisons the sweep but cannot block it.
-static BOOL NRMWait(dispatch_semaphore_t semaphore) {
-    return dispatch_semaphore_wait(semaphore,
-        dispatch_time(DISPATCH_TIME_NOW, NRMCellMonitorTimeoutNanoseconds)) == 0;
+static BOOL NRMWait(dispatch_semaphore_t semaphore, int64_t timeoutNs) {
+    return dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, timeoutNs)) == 0;
 }
 
-static NSDictionary *NRMSampleSubscription(NRMSubscription *subscription) {
+static NSDictionary *NRMSampleSubscription(NRMSubscription *subscription, BOOL measure, int64_t timeoutNs) {
     NSMutableDictionary *sample = [@{
         @"uuid": subscription.uuid ?: @"",
         @"slot": @(subscription.slot),
@@ -81,13 +80,17 @@ static NSDictionary *NRMSampleSubscription(NRMSubscription *subscription) {
         !NRMHasAsyncABI(client, @selector(copyCellInfo:completion:))) {
         return sample;
     }
-    if (NRMHasAsyncABI(client, @selector(refreshCellMonitor:completion:))) {
+    long long t0 = NRMNowMilliseconds();
+    if (measure && NRMHasAsyncABI(client, @selector(refreshCellMonitor:completion:))) {
         dispatch_semaphore_t refreshed = dispatch_semaphore_create(0);
         @try {
             [(id<NRMCellClient>)client refreshCellMonitor:subscription.context
                 completion:^(__unused NSError *error) { dispatch_semaphore_signal(refreshed); }];
-            NRMWait(refreshed);
-        } @catch (__unused NSException *exception) {
+            BOOL ok = NRMWait(refreshed, timeoutNs);
+            NRMLog(@"serving: slot %ld refreshCellMonitor %@ in %lld ms", (long)subscription.slot,
+                ok ? @"done" : @"TIMEOUT", NRMNowMilliseconds() - t0);
+        } @catch (NSException *exception) {
+            NRMLog(@"serving: refreshCellMonitor raised %@", exception.name);
         }
     }
     __block id cellInfo = nil;
@@ -101,7 +104,11 @@ static NSDictionary *NRMSampleSubscription(NRMSubscription *subscription) {
     } @catch (__unused NSException *exception) {
         return sample;
     }
-    if (!NRMWait(copied) || ![cellInfo respondsToSelector:@selector(legacyInfo)]) {
+    long long t1 = NRMNowMilliseconds();
+    BOOL copiedOK = NRMWait(copied, timeoutNs);
+    NRMLog(@"serving: slot %ld copyCellInfo %@ in %lld ms (measure=%d)", (long)subscription.slot,
+        copiedOK ? @"done" : @"TIMEOUT", NRMNowMilliseconds() - t1, measure);
+    if (!copiedOK || ![cellInfo respondsToSelector:@selector(legacyInfo)]) {
         return sample;
     }
     id legacy = nil;
@@ -163,7 +170,28 @@ NSString *NRMServingBandText(NSDictionary *sample) {
 @property (nonatomic, strong) dispatch_queue_t queue;
 @property (nonatomic, strong) NSMutableArray *waiters;
 @property (nonatomic, assign) BOOL sweeping;
+@property (nonatomic, assign) BOOL rerun;
+@property (nonatomic, assign) NRMSampleOptions rerunOptions;
+@property (nonatomic, assign) NSTimeInterval rerunTimeout;
 @end
+
+// Samples not re-read this sweep keep their last value; the dataSIM flag and
+// the order follow the fresh subscription list.
+static NSArray<NSDictionary *> *NRMMergeSamples(NSArray<NSDictionary *> *old, NSArray<NSDictionary *> *fresh,
+                                                NSArray<NRMSubscription *> *subscriptions) {
+    NSMutableDictionary *byUUID = [NSMutableDictionary dictionary];
+    for (NSDictionary *sample in old) if ([sample[@"uuid"] length]) byUUID[sample[@"uuid"]] = sample;
+    for (NSDictionary *sample in fresh) if ([sample[@"uuid"] length]) byUUID[sample[@"uuid"]] = sample;
+    NSMutableArray *merged = [NSMutableArray array];
+    for (NRMSubscription *subscription in subscriptions) {
+        if (!subscription.present || !subscription.uuid.length) continue;
+        NSMutableDictionary *sample = [byUUID[subscription.uuid] mutableCopy];
+        if (!sample) continue;
+        sample[@"dataSIM"] = @(subscription.isDataSIM);
+        [merged addObject:sample];
+    }
+    return merged;
+}
 
 @implementation NRMServing
 
@@ -187,34 +215,77 @@ NSString *NRMServingBandText(NSDictionary *sample) {
 }
 
 - (void)refreshWithCompletion:(void (^)(NSArray<NSDictionary *> *))completion {
+    [self refreshWithOptions:NRMSampleAllSIMs timeout:NRMCellMonitorDefaultTimeout reason:nil completion:completion];
+}
+
+- (void)refreshWithOptions:(NRMSampleOptions)options timeout:(NSTimeInterval)timeout
+                    reason:(NSString *)reason
+                completion:(void (^)(NSArray<NSDictionary *> *))completion {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (completion) [self.waiters addObject:[completion copy]];
-        if (self.sweeping) return;
-        self.sweeping = YES;
-        dispatch_async(self.queue, ^{
-            NSMutableArray *samples = [NSMutableArray array];
-            @autoreleasepool {
-                for (NRMSubscription *subscription in NRMListSubscriptions(NULL) ?: @[]) {
-                    if (!subscription.present) continue;
-                    [samples addObject:NRMSampleSubscription(subscription)];
-                }
+        if (self.sweeping) {
+            // Fewer option bits is the heavier request (all SIMs, measured).
+            self.rerunOptions = self.rerun ? (self.rerunOptions & options) : options;
+            self.rerunTimeout = MAX(self.rerunTimeout, timeout);
+            self.rerun = YES;
+            NRMLog(@"serving: queued rerun opts=%lu (%@) during sweep", (unsigned long)self.rerunOptions, reason ?: @"-");
+            return;
+        }
+        [self startSweep:options timeout:timeout reason:reason];
+    });
+}
+
+- (void)startSweep:(NRMSampleOptions)options timeout:(NSTimeInterval)timeout reason:(NSString *)reason {
+    self.sweeping = YES;
+    BOOL dataOnly = (options & NRMSampleDataSIMOnly) != 0;
+    BOOL measure = (options & NRMSampleNoMeasure) == 0;
+    int64_t timeoutNs = (int64_t)(MAX(timeout, 0.2) * NSEC_PER_SEC);
+    long long started = NRMNowMilliseconds();
+    NRMLog(@"serving: sweep start opts=%lu timeout=%.1fs reason=%@", (unsigned long)options, timeout, reason ?: @"-");
+    dispatch_async(self.queue, ^{
+        NSArray<NRMSubscription *> *subscriptions = nil;
+        NSMutableArray *fresh = [NSMutableArray array];
+        @autoreleasepool {
+            NSString *failure = nil;
+            subscriptions = NRMListSubscriptions(&failure) ?: @[];
+            NRMLog(@"serving: %lu subscriptions listed in %lld ms%@", (unsigned long)subscriptions.count,
+                NRMNowMilliseconds() - started, failure ? [@" failure=" stringByAppendingString:failure] : @"");
+            for (NRMSubscription *subscription in subscriptions) {
+                if (!subscription.present) continue;
+                if (dataOnly && !subscription.isDataSIM) continue;
+                [fresh addObject:NRMSampleSubscription(subscription, measure, timeoutNs)];
             }
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self.samples = samples;
-                self.sweeping = NO;
-                NSArray *waiters = [self.waiters copy];
-                [self.waiters removeAllObjects];
-                for (void (^waiter)(NSArray *) in waiters) waiter(samples);
-                [[NSNotificationCenter defaultCenter]
-                    postNotificationName:NRMServingDidUpdateNotification object:self];
-            });
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.samples = dataOnly ? NRMMergeSamples(self.samples, fresh, subscriptions) : fresh;
+            self.sweeping = NO;
+            NSMutableArray *summary = [NSMutableArray array];
+            for (NSDictionary *sample in self.samples) {
+                [summary addObject:[NSString stringWithFormat:@"slot%@%@:%@/%@",
+                    sample[@"slot"], [sample[@"dataSIM"] boolValue] ? @"*" : @"",
+                    sample[@"rat"], NRMServingBandText(sample) ?: @"-"]];
+            }
+            NRMLog(@"serving: sweep done in %lld ms -> %@", NRMNowMilliseconds() - started,
+                [summary componentsJoinedByString:@" "]);
+            NSArray *waiters = [self.waiters copy];
+            [self.waiters removeAllObjects];
+            for (void (^waiter)(NSArray *) in waiters) waiter(self.samples);
+            [[NSNotificationCenter defaultCenter]
+                postNotificationName:NRMServingDidUpdateNotification object:self];
+            if (self.rerun) {
+                self.rerun = NO;
+                NSTimeInterval rerunTimeout = self.rerunTimeout;
+                self.rerunTimeout = 0;
+                [self startSweep:self.rerunOptions timeout:rerunTimeout reason:@"rerun"];
+            }
         });
     });
 }
 
 - (NSDictionary *)sampleSubscriptionUUID:(NSString *)uuid {
     NRMSubscription *subscription = NRMFindSubscription(NRMListSubscriptions(NULL) ?: @[], uuid, 0);
-    return subscription.present ? NRMSampleSubscription(subscription) : nil;
+    return subscription.present
+        ? NRMSampleSubscription(subscription, YES, (int64_t)(NRMCellMonitorDefaultTimeout * NSEC_PER_SEC)) : nil;
 }
 
 @end

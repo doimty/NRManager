@@ -4,7 +4,7 @@
 // writable, so it publishes a freshly rendered glyph itself; it never asks the
 // framework to re-read state (contentViewController / reconfigureView style
 // calls aborted SpringBoard on iOS 15). Refreshes only while Control Center is
-// visible: on present, every 15 s, on RAT changes, and on tap.
+// visible: on present, every 10 s, on RAT / data-line changes, and on tap.
 // The glyph is indigo (the Settings page accent) on the lit tile while the data
 // SIM has an NR Manager restriction.
 
@@ -14,8 +14,9 @@
 #import "../include/NRManagerControlCenterUIKitPrivate.h"
 #import "../Shared/NRMPaths.h"
 #import "../Shared/NRMServing.h"
+#import "../Shared/NRMTelephony.h"
 
-static const NSTimeInterval NRMTileRefreshInterval = 15.0;
+static const NSTimeInterval NRMTileRefreshInterval = 10.0;
 
 static CGRect NRMIntegralRect(CGRect rect) {
     CGFloat minX = floor(rect.origin.x), minY = floor(rect.origin.y);
@@ -63,12 +64,24 @@ static UIColor *NRMTileAccent(void) {
     return [UIColor colorWithRed:0.345 green:0.337 blue:0.839 alpha:1.0];
 }
 
-@interface CCNRManagerViewController : CCUIButtonModuleViewController
+// Three tiers, fastest first:
+//   0  instant  public CTTelephonyNetworkInfo (data line + RAT), no XPC on main
+//   1  fast     data SIM only, CommCenter's current cell info, no measurement
+//   2  measured data SIM only, refreshCellMonitor + copyCellInfo (on tap)
+// A band reading older than this, or one whose RAT disagrees with tier 0, is
+// replaced by the tier-0 "5G"/"4G" text until a fresh reading lands.
+static const long long NRMBandFreshMilliseconds = 60 * 1000;
+
+@interface CCNRManagerViewController : CCUIButtonModuleViewController <CTTelephonyNetworkInfoDelegate>
+@property (nonatomic, strong) CTTelephonyNetworkInfo *networkInfo;
 @property (nonatomic, strong) NSTimer *refreshTimer;
 @property (nonatomic, assign) BOOL visible;
 @property (nonatomic, assign) BOOL observing;
-@property (nonatomic, copy) NSString *lastText;
+@property (nonatomic, copy) NSString *glyphKey;
+@property (nonatomic, copy) NSDictionary *restrictedByUUID;
+@property (nonatomic, assign) long long visibleSince;
 - (void)render;
+- (void)reloadRestriction;
 @end
 
 @implementation CCNRManagerViewController
@@ -80,6 +93,18 @@ static UIColor *NRMTileAccent(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"NR Manager";
+    // Created once on main and kept: RAT and data-line changes arrive without polling.
+    self.networkInfo = [[CTTelephonyNetworkInfo alloc] init];
+    self.networkInfo.delegate = self;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(radioChanged:)
+        name:CTServiceRadioAccessTechnologyDidChangeNotification object:nil];
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), (__bridge const void *)self,
+        NRMTileStateChanged, (__bridge CFStringRef)NRMStateDidChangeNotification, NULL,
+        CFNotificationSuspensionBehaviorDeliverImmediately);
+    self.observing = YES;
+    [self reloadRestriction];
+    NRMLog(@"tile: viewDidLoad dataService=%@ rats=%@", self.networkInfo.dataServiceIdentifier,
+        self.networkInfo.serviceCurrentRadioAccessTechnology);
     [self render];
 }
 
@@ -88,94 +113,173 @@ static UIColor *NRMTileAccent(void) {
 }
 
 - (void)controlCenterWillPresent {
-    [self beginVisible];
+    [self beginVisible:@"willPresent"];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    [self beginVisible];
+    [self beginVisible:@"viewWillAppear"];
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
-    [self endVisible];
+    [self endVisible:@"viewDidDisappear"];
 }
 
 - (void)controlCenterDidDismiss {
-    [self endVisible];
+    [self endVisible:@"didDismiss"];
 }
 
 - (void)dealloc {
-    [self endVisible];
-}
-
-- (void)beginVisible {
-    if (!self.visible) {
-        self.visible = YES;
-        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh)
-            name:CTServiceRadioAccessTechnologyDidChangeNotification object:nil];
-        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(render)
-            name:NRMServingDidUpdateNotification object:nil];
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), (__bridge const void *)self,
-            NRMTileStateChanged, (__bridge CFStringRef)NRMStateDidChangeNotification, NULL,
-            CFNotificationSuspensionBehaviorDeliverImmediately);
-        self.observing = YES;
-        __weak typeof(self) weakSelf = self;
-        self.refreshTimer = [NSTimer scheduledTimerWithTimeInterval:NRMTileRefreshInterval repeats:YES
-            block:^(__unused NSTimer *timer) { [weakSelf refresh]; }];
-        self.refreshTimer.tolerance = 3.0;
-    }
-    [self render];
-    [self refresh];
-}
-
-- (void)endVisible {
-    if (!self.visible) return;
-    self.visible = NO;
     [self.refreshTimer invalidate];
-    self.refreshTimer = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (self.observing) {
         CFNotificationCenterRemoveObserver(CFNotificationCenterGetDarwinNotifyCenter(), (__bridge const void *)self,
             (__bridge CFStringRef)NRMStateDidChangeNotification, NULL);
-        self.observing = NO;
     }
+}
+
+- (void)radioChanged:(NSNotification *)notification {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NRMLog(@"tile: RAT changed %@ visible=%d", notification.object, self.visible);
+        [self telephonyChanged];
+    });
+}
+
+- (void)dataServiceIdentifierDidChange:(NSString *)identifier {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NRMLog(@"tile: data service -> %@", identifier);
+        [self telephonyChanged];
+    });
+}
+
+- (void)telephonyChanged {
+    [self render];
+    if (self.visible) [self refreshMeasuring:NO reason:@"telephony"];
+}
+
+- (void)beginVisible:(NSString *)why {
+    [self render]; // tier 0, immediately
+    if (self.visible) return;
+    self.visible = YES;
+    self.visibleSince = NRMNowMilliseconds();
+    NRMLog(@"tile: visible (%@)", why);
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(servingUpdated)
+        name:NRMServingDidUpdateNotification object:nil];
+    __weak typeof(self) weakSelf = self;
+    self.refreshTimer = [NSTimer scheduledTimerWithTimeInterval:NRMTileRefreshInterval repeats:YES
+        block:^(__unused NSTimer *timer) { [weakSelf refreshMeasuring:NO reason:@"timer"]; }];
+    self.refreshTimer.tolerance = 2.0;
+    [self refreshMeasuring:NO reason:@"present"]; // tier 1
+}
+
+- (void)endVisible:(NSString *)why {
+    if (!self.visible) return;
+    self.visible = NO;
+    NRMLog(@"tile: hidden (%@) after %lld ms", why, NRMNowMilliseconds() - self.visibleSince);
+    [self.refreshTimer invalidate];
+    self.refreshTimer = nil;
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NRMServingDidUpdateNotification object:nil];
+}
+
+- (void)servingUpdated {
+    if (self.visibleSince) {
+        NRMLog(@"tile: serving update %lld ms after visible", NRMNowMilliseconds() - self.visibleSince);
+    }
+    [self render];
+}
+
+- (void)refreshMeasuring:(BOOL)measure reason:(NSString *)reason {
+    if (!self.visible) return;
+    [[NRMServing shared] refreshWithOptions:NRMSampleDataSIMOnly | (measure ? 0 : NRMSampleNoMeasure)
+        timeout:measure ? 3.0 : 1.5 reason:[@"tile-" stringByAppendingString:reason] completion:nil];
 }
 
 - (void)refresh {
-    if (!self.visible) return;
-    [[NRMServing shared] refreshWithCompletion:nil];
+    [self refreshMeasuring:NO reason:@"refresh"];
+}
+
+- (NSInteger)dataSlot {
+    NSString *service = self.networkInfo.dataServiceIdentifier;
+    for (NSInteger slot = 1; slot <= 2; slot++) {
+        if ([service isEqualToString:NRMServiceKeyForSlot(slot)]) return slot;
+    }
+    return 0;
+}
+
+- (NSString *)instantRATText {
+    NSString *service = self.networkInfo.dataServiceIdentifier;
+    NSString *rat = nil;
+    @try {
+        rat = service ? self.networkInfo.serviceCurrentRadioAccessTechnology[service] : nil;
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+    if (@available(iOS 14.1, *)) {
+        if ([rat isEqualToString:CTRadioAccessTechnologyNR] || [rat isEqualToString:CTRadioAccessTechnologyNRNSA]) {
+            return @"5G";
+        }
+    }
+    return [rat isEqualToString:CTRadioAccessTechnologyLTE] ? @"4G" : nil;
 }
 
 - (NSDictionary *)dataSample {
+    NSInteger slot = [self dataSlot];
     NSArray<NSDictionary *> *samples = [NRMServing shared].samples;
     for (NSDictionary *sample in samples) {
-        if ([sample[@"dataSIM"] boolValue]) return sample;
+        if (slot ? [sample[@"slot"] integerValue] == slot : [sample[@"dataSIM"] boolValue]) return sample;
     }
-    return samples.firstObject;
+    return slot ? nil : samples.firstObject;
 }
 
 - (void)render {
+    if (!self.isViewLoaded) return;
     NSDictionary *sample = [self dataSample];
-    NSString *text = NRMServingBandText(sample);
-    NSDictionary *sims = NRMReadStateFile()[@"sims"];
-    BOOL restricted = sample && [sims isKindOfClass:NSDictionary.class] &&
-        NRMRecordIsRestricting(sims[sample[@"uuid"] ?: @""]);
-    UIColor *accent = NRMTileAccent();
-    self.glyphColor = UIColor.whiteColor;
-    self.selectedGlyphColor = accent;
-    self.glyphImage = text.length ? NRMTextGlyph(text, UIColor.whiteColor) : NRMSymbolGlyph(UIColor.whiteColor);
-    self.selectedGlyphImage = text.length ? NRMTextGlyph(text, accent) : NRMSymbolGlyph(accent);
-    self.selected = restricted;
-    self.lastText = text;
+    NSString *band = NRMServingBandText(sample);
+    NSString *ratText = [self instantRATText];
+    long long age = sample ? NRMNowMilliseconds() - [sample[@"sampledAt"] longLongValue] : -1;
+    BOOL fresh = sample && age >= 0 && age < NRMBandFreshMilliseconds;
+    BOOL sameRAT = band && (!ratText || ([ratText isEqualToString:@"5G"] == [sample[@"rat"] isEqual:@"NR"]));
+    NSString *text = (band && fresh && sameRAT) ? band : (ratText ?: (fresh ? band : nil));
+    BOOL restricted = sample && [self.restrictedByUUID[sample[@"uuid"] ?: @""] boolValue];
+    [self publishText:text restricted:restricted
+        detail:[NSString stringWithFormat:@"slot=%ld band=%@ age=%lldms rat=%@", (long)[self dataSlot],
+            band ?: @"-", age, ratText ?: @"-"]];
 }
 
-// Read-only tile: a tap only refreshes the reading. It keeps the current glyph
-// and selection (swapping to a placeholder glyph made the icon flash), and puts
-// the lit state straight back if the button toggled it.
+- (void)publishText:(NSString *)text restricted:(BOOL)restricted detail:(NSString *)detail {
+    if (self.selected != restricted) self.selected = restricted;
+    NSString *key = text ?: @"";
+    if ([key isEqualToString:self.glyphKey]) return;
+    NRMLog(@"tile: glyph %@ -> %@ (%@ restricted=%d)", self.glyphKey ?: @"(none)", key.length ? key : @"(symbol)",
+        detail, restricted);
+    self.glyphKey = key;
+    UIColor *accent = NRMTileAccent();
+    [UIView performWithoutAnimation:^{
+        self.glyphColor = UIColor.whiteColor;
+        self.selectedGlyphColor = accent;
+        self.glyphImage = text.length ? NRMTextGlyph(text, UIColor.whiteColor) : NRMSymbolGlyph(UIColor.whiteColor);
+        self.selectedGlyphImage = text.length ? NRMTextGlyph(text, accent) : NRMSymbolGlyph(accent);
+    }];
+}
+
+- (void)reloadRestriction {
+    NSDictionary *sims = NRMReadStateFile()[@"sims"];
+    NSMutableDictionary *map = [NSMutableDictionary dictionary];
+    if ([sims isKindOfClass:NSDictionary.class]) {
+        for (NSString *uuid in sims) map[uuid] = @(NRMRecordIsRestricting(sims[uuid]));
+    }
+    self.restrictedByUUID = map;
+}
+
+// Read-only tile: a tap re-renders at once (putting back a selection the
+// button flipped) and asks for a measured reading of the data SIM, which is
+// queued rather than dropped if a sweep is already running.
 - (void)buttonTapped:(id)button forEvent:(UIEvent *)event {
+    NRMLog(@"tile: tap");
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
     [self render];
-    [self refresh];
+    [self refreshMeasuring:YES reason:@"tap"];
 }
 
 @end
@@ -184,6 +288,7 @@ static void NRMTileStateChanged(CFNotificationCenterRef center, void *observer, 
                                 const void *object, CFDictionaryRef userInfo) {
     CCNRManagerViewController *controller = (__bridge CCNRManagerViewController *)observer;
     dispatch_async(dispatch_get_main_queue(), ^{
+        [controller reloadRestriction];
         [controller render];
     });
 }

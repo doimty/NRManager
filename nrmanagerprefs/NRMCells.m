@@ -10,7 +10,7 @@
 #import "../Shared/NRMServing.h"
 
 #ifndef NRM_VERSION
-#define NRM_VERSION "2.0.6"
+#define NRM_VERSION "2.0.7"
 #endif
 
 // Spacing scale: 8 / 12 / 16 / 20. Radii: card 22, inner element 12, capsules
@@ -105,6 +105,15 @@ static UIColor *NRMGlassEdge(void) {
 static UIColor *NRMCardEdge(void) {
     static UIColor *color;
     if (!color) color = NRMDynamic([UIColor colorWithWhite:1.0 alpha:0.55], [UIColor colorWithWhite:1.0 alpha:0.12]);
+    return color;
+}
+
+// Card edge on the plain glass card. In light mode the card casts no shadow
+// (a light shadow shows through the translucent glass as a grey band), so the
+// edge is a faint dark hairline instead of a white one.
+static UIColor *NRMCardOutline(void) {
+    static UIColor *color;
+    if (!color) color = NRMDynamic([UIColor colorWithWhite:0.0 alpha:0.10], [UIColor colorWithWhite:1.0 alpha:0.12]);
     return color;
 }
 
@@ -516,7 +525,8 @@ static CGFloat NRMChipHeight(void) {
     BOOL dark = NRMIsDark(traits);
     BOOL hide = ![self drawsCard];
     if (self.shadowView.hidden != hide) self.shadowView.hidden = hide;
-    self.shadowView.layer.shadowOpacity = dark ? 0.28 : 0.06;
+    // Light mode: no shadow. It bled through the translucent card as a grey band.
+    self.shadowView.layer.shadowOpacity = dark ? 0.28 : 0.0;
     UIColor *tint = [self cardTint];
     self.glassView.layer.borderWidth = NRMHairline();
     if (tint) {
@@ -524,7 +534,7 @@ static CGFloat NRMChipHeight(void) {
         self.glassView.layer.borderColor = [resolved colorWithAlphaComponent:0.45].CGColor;
         self.tintView.backgroundColor = [resolved colorWithAlphaComponent:dark ? 0.12 : 0.08];
     } else {
-        self.glassView.layer.borderColor = NRMCG(NRMCardEdge(), traits);
+        self.glassView.layer.borderColor = NRMCG(NRMCardOutline(), traits);
         self.tintView.backgroundColor = UIColor.clearColor;
     }
 }

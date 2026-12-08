@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.7 (diagnostic log build)
+
+- Fix: in light mode the Settings cards no longer show a grey band (the soft shadow showed through the translucent glass); the card gets a faint dark hairline instead.
+  修复：浅色模式下设置页卡片的灰色阴影带。
+- Control Center band tile reacts at once: it shows 5G/4G from the public API immediately, reads the data SIM without forcing a measurement every 10 s, and a tap asks for a measured reading that is queued instead of dropped while another read runs.
+  控制中心频段按钮：打开即显示 5G/4G，后台只读数据卡，点按强制实测且不再被丢弃。
+- New Control Center tile "NR Data SIM": switches cellular data between SIM 1 and SIM 2 (experimental; uses CoreTelephonyClient setActiveUserDataSelection:completion:).
+  新增控制中心按钮：主副卡蜂窝数据切换（实验性）。
+- Verbose logging of tile refreshes, cell-monitor timings and data-SIM switching to /var/tmp/com.doimty.nrmanager.log.
+  详细日志写入 /var/tmp/com.doimty.nrmanager.log。
+
 ## 2.0.6
 
 - Fix: 2.0.5 gave every card the height of the one above it (section table still listed the removed header), so cards were cut off and the 5G card vanished.

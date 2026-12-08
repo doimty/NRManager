@@ -17,6 +17,7 @@ root="$work"
 plutil -lint "$root/Library/LaunchDaemons/com.doimty.nrmanager.maintenance.plist"
 binaries=(
   "$root/Library/ControlCenter/Bundles/NRManager.bundle/NRManager"
+  "$root/Library/ControlCenter/Bundles/NRMDataSIM.bundle/NRMDataSIM"
   "$root/Library/PreferenceBundles/NRManagerPrefs.bundle/NRManagerPrefs"
   "$root/usr/libexec/nrmanager-maintenance"
 )

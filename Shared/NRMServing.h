@@ -17,6 +17,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSString *const NRMServingDidUpdateNotification; // NSNotification, main queue
 
+typedef NS_OPTIONS(NSUInteger, NRMSampleOptions) {
+    NRMSampleAllSIMs = 0,
+    NRMSampleDataSIMOnly = 1 << 0, // sample only the data SIM; others keep their last sample
+    NRMSampleNoMeasure = 1 << 1,   // skip refreshCellMonitor, read the cell info CommCenter already has
+};
+
 @interface NRMServing : NSObject
 + (instancetype)shared;
 /// Last samples, one per present SIM, ordered by slot. Never nil.
@@ -24,6 +30,12 @@ FOUNDATION_EXPORT NSString *const NRMServingDidUpdateNotification; // NSNotifica
 /// Samples every present SIM off the main thread; completion on main.
 /// Overlapping requests coalesce into one sweep.
 - (void)refreshWithCompletion:(void (^_Nullable)(NSArray<NSDictionary *> *samples))completion;
+/// Same, with a scope and a per-call timeout. A request that arrives during a
+/// sweep is never dropped: it runs once more when the sweep ends (requests
+/// queued meanwhile merge into the heavier of them).
+- (void)refreshWithOptions:(NRMSampleOptions)options timeout:(NSTimeInterval)timeout
+                    reason:(nullable NSString *)reason
+                completion:(void (^_Nullable)(NSArray<NSDictionary *> *samples))completion;
 /// Blocking sample of one subscription (bounded by a few seconds).
 - (nullable NSDictionary *)sampleSubscriptionUUID:(NSString *)uuid;
 @end
