@@ -31,9 +31,7 @@ static UIImage *NRMTextGlyph(NSString *text, UIColor *color) {
     label.textAlignment = NSTextAlignmentCenter;
     label.adjustsFontSizeToFitWidth = YES;
     label.minimumScaleFactor = 0.65;
-    UIFont *font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
-    UIFontDescriptor *rounded = [font.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
-    label.font = rounded ? [UIFont fontWithDescriptor:rounded size:16.0] : font;
+    label.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold]; // system default (SF), not rounded
     UIGraphicsBeginImageContextWithOptions(label.bounds.size, NO, 0.0);
     [label.layer renderInContext:UIGraphicsGetCurrentContext()];
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
