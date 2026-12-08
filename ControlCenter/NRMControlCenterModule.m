@@ -31,7 +31,9 @@ static UIImage *NRMTextGlyph(NSString *text, UIColor *color) {
     label.textAlignment = NSTextAlignmentCenter;
     label.adjustsFontSizeToFitWidth = YES;
     label.minimumScaleFactor = 0.65;
-    label.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold]; // system default (SF), not rounded
+    UIFont *font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
+    UIFontDescriptor *rounded = [font.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+    label.font = rounded ? [UIFont fontWithDescriptor:rounded size:16.0] : font;
     UIGraphicsBeginImageContextWithOptions(label.bounds.size, NO, 0.0);
     [label.layer renderInContext:UIGraphicsGetCurrentContext()];
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
@@ -246,7 +248,10 @@ static const long long NRMBandFreshMilliseconds = 60 * 1000;
 }
 
 - (void)publishText:(NSString *)text restricted:(BOOL)restricted detail:(NSString *)detail {
-    if (self.selected != restricted) self.selected = restricted;
+    // Always drawn unselected (white glyph on the dark platter): the band is
+    // information, not an on/off state, and the selected white platter read
+    // as a pressed button.
+    if (self.selected) self.selected = NO;
     NSString *key = text ?: @"";
     if ([key isEqualToString:self.glyphKey]) return;
     NRMLog(@"tile: glyph %@ -> %@ (%@ restricted=%d)", self.glyphKey ?: @"(none)", key.length ? key : @"(symbol)",
