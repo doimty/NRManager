@@ -22,14 +22,14 @@ NRManager_CFLAGS += -DNRM_SCHEME_ROOTLESS=1
 endif
 
 # Control Center module: cellular data SIM switch (SIM 1 / SIM 2).
-# NRMSubscription is renamed so SpringBoard never loads two classes of one name.
+# NRMSubscription and NRMServing are renamed so SpringBoard never loads two classes of one name.
 BUNDLE_NAME += NRMDataSIM
 NRMDataSIM_BUNDLE_EXTENSION = bundle
-NRMDataSIM_FILES = ControlCenterDataSIM/NRMDataSIMModule.m Shared/NRMPaths.m Shared/NRMTelephony.m
+NRMDataSIM_FILES = ControlCenterDataSIM/NRMDataSIMModule.m Shared/NRMPaths.m Shared/NRMTelephony.m Shared/NRMServing.m
 NRMDataSIM_FRAMEWORKS = CoreFoundation CoreTelephony Foundation UIKit QuartzCore
 NRMDataSIM_INSTALL_PATH = /Library/ControlCenter/Bundles
 NRMDataSIM_RESOURCE_DIRS = ControlCenterDataSIM/Resources
-NRMDataSIM_CFLAGS += -fobjc-arc -DNRMSubscription=NRMDSSubscription
+NRMDataSIM_CFLAGS += -fobjc-arc -DNRMSubscription=NRMDSSubscription -DNRMServing=NRMDSServing
 
 ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
 NRMDataSIM_LIBRARIES = roothide

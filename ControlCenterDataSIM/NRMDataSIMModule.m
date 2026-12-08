@@ -1,52 +1,41 @@
-// Control Center tile: switches cellular data between SIM 1 and SIM 2.
+// Control Center tile: cellular data SIM (SIM 1 / SIM 2), as a menu module.
 //
-// Diagnostic ("log") build. Everything the tile does is written to the NR
-// Manager log (/var/tmp/com.doimty.nrmanager.log under the jailbreak root):
-// the CoreTelephonyClient selectors that look like data-line selection, with
-// their type encodings, SpringBoard's CommCenter entitlements, and every
-// switch attempt with its result and timing.
+// Collapsed (1x1): a SIM-card glyph with the data SIM's number cut out of it.
+// SIM 1 draws unlit (white); SIM 2 draws lit (orange, the band tile's colour).
+// A tap switches between the two SIMs at once.
 //
-// State comes from public CTTelephonyNetworkInfo.dataServiceIdentifier and
-// its delegate (no polling, no XPC on the main thread). The switch itself is
-// one asynchronous CoreTelephonyClient call on a background queue, bounded by
-// a timeout; the tile shows the target SIM dimmed until the data line moves.
-// Like the band tile, it only sets its own glyph/selected properties and never
-// asks the framework to reconfigure.
+// Long press opens the system menu, "Cellular Data", one row per SIM: the
+// SIM's own name as title and its network as subtitle ("5G n78", "4G B3").
+// The data SIM is checked. Tapping the other row switches to it; the row shows
+// "Switching…" until the data line moves, and the menu stays open.
+//
+// State comes from public CTTelephonyNetworkInfo.dataServiceIdentifier and its
+// delegate. SIM names and networks are read off the main thread and cached,
+// so the menu opens with what was last read and refreshes in place. The switch
+// is one asynchronous CoreTelephonyClient call on a background queue
+// (setActiveUserDataSelection:completion:, verified on iOS 15.1.1), bounded by
+// a timeout. A failure never shows an alert (unreliable in Control Center's
+// window): the haptic says it failed and the row's subtitle names the reason
+// for a few seconds.
 
 #import <CoreTelephony/CTTelephonyNetworkInfo.h>
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
-#import <dlfcn.h>
 
 #import "../include/NRManagerControlCenterUIKitPrivate.h"
 #import "../Shared/NRMPaths.h"
+#import "../Shared/NRMServing.h"
 #import "../Shared/NRMTelephony.h"
 
-typedef CFTypeRef (*NRMSecTaskCreateFromSelfFn)(CFAllocatorRef allocator);
-typedef CFTypeRef (*NRMSecTaskCopyValueFn)(CFTypeRef task, CFStringRef entitlement, CFErrorRef *error);
-
 static NSString *const NRMDataSelectionSelector = @"setActiveUserDataSelection:completion:";
-static const NSTimeInterval NRMSwitchTimeout = 8.0;
-static const NSTimeInterval NRMConfirmGrace = 4.0;
+static const NSTimeInterval NRMSwitchTimeout = 3.0;   // the call itself (3 ms on device)
+static const NSTimeInterval NRMConfirmGrace = 4.0;    // data line moving after the call
+static const NSTimeInterval NRMPendingDimDelay = 0.25; // most switches finish before this
+static const NSTimeInterval NRMFailureShown = 3.0;
 
 static UIColor *NRMDataTileAccent(void) {
-    return [UIColor colorWithRed:0.345 green:0.337 blue:0.839 alpha:1.0];
-}
-
-static UIImage *NRMDataGlyph(NSString *text, UIColor *color) {
-    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 70, 70)];
-    label.text = text;
-    label.textColor = color;
-    label.textAlignment = NSTextAlignmentCenter;
-    label.adjustsFontSizeToFitWidth = YES;
-    label.minimumScaleFactor = 0.65;
-    label.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold]; // system default (SF), not rounded
-    UIGraphicsBeginImageContextWithOptions(label.bounds.size, NO, 0.0);
-    [label.layer renderInContext:UIGraphicsGetCurrentContext()];
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return image;
+    return [UIColor colorWithRed:1.00 green:0.58 blue:0.00 alpha:1.0]; // systemOrange, as the band tile
 }
 
 static BOOL NRMPrefersChinese(void) {
@@ -54,9 +43,75 @@ static BOOL NRMPrefersChinese(void) {
     return [language hasPrefix:@"zh"];
 }
 
-static NSString *NRMSlotText(NSInteger slot) {
-    if (slot <= 0) return @"—";
-    return [NSString stringWithFormat:NRMPrefersChinese() ? @"卡%ld" : @"SIM%ld", (long)slot];
+static NSString *NRMLocalized(NSString *zh, NSString *en) {
+    return NRMPrefersChinese() ? zh : en;
+}
+
+static NSString *NRMSlotIdentifier(NSInteger slot) {
+    return [NSString stringWithFormat:@"slot%ld", (long)slot];
+}
+
+static NSInteger NRMSlotFromIdentifier(id identifier) {
+    if (![identifier isKindOfClass:NSString.class] || ![identifier hasPrefix:@"slot"]) return 0;
+    NSInteger slot = [[identifier substringFromIndex:4] integerValue];
+    return (slot == 1 || slot == 2) ? slot : 0;
+}
+
+// SIM outline (top-right corner cut) with the number knocked out. Template
+// image: Control Center tints it with glyphColor / selectedGlyphColor.
+static UIImage *NRMSimGlyph(NSString *mark) {
+    CGSize size = CGSizeMake(22, 28);
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        CGFloat cut = 7, r = 3.5, w = size.width, h = size.height;
+        UIBezierPath *path = [UIBezierPath bezierPath];
+        [path moveToPoint:CGPointMake(r, 0)];
+        [path addLineToPoint:CGPointMake(w - cut, 0)];
+        [path addLineToPoint:CGPointMake(w, cut)];
+        [path addLineToPoint:CGPointMake(w, h - r)];
+        [path addArcWithCenter:CGPointMake(w - r, h - r) radius:r startAngle:0 endAngle:M_PI_2 clockwise:YES];
+        [path addLineToPoint:CGPointMake(r, h)];
+        [path addArcWithCenter:CGPointMake(r, h - r) radius:r startAngle:M_PI_2 endAngle:M_PI clockwise:YES];
+        [path addLineToPoint:CGPointMake(0, r)];
+        [path addArcWithCenter:CGPointMake(r, r) radius:r startAngle:M_PI endAngle:1.5 * M_PI clockwise:YES];
+        [path closePath];
+        [UIColor.whiteColor setFill];
+        [path fill];
+        if (mark.length) {
+            NSDictionary *attributes = @{
+                NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightBold],
+                NSForegroundColorAttributeName: UIColor.whiteColor,
+            };
+            CGSize text = [mark sizeWithAttributes:attributes];
+            CGContextSetBlendMode(context.CGContext, kCGBlendModeDestinationOut);
+            [mark drawAtPoint:CGPointMake((w - text.width) / 2.0, (h - text.height) / 2.0 + 1) withAttributes:attributes];
+        }
+    }];
+    return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
+static NSString *NRMNetworkText(NSDictionary *sample) {
+    NSString *rat = sample[@"rat"];
+    NSString *generation = [rat isEqual:@"NR"] ? @"5G" : ([rat isEqual:@"LTE"] ? @"4G" : nil);
+    if (!generation) {
+        if ([rat isEqual:@"none"] || [sample[@"registered"] isEqual:@NO]) return NRMLocalized(@"无服务", @"No service");
+        return nil;
+    }
+    NSString *band = NRMServingBandText(sample);
+    return band ? [NSString stringWithFormat:@"%@ %@", generation, band] : generation;
+}
+
+// The SIM's own name (Settings > Cellular label), then the carrier, then "SIM n".
+static NSString *NRMSimName(NRMSubscription *subscription) {
+    id label = nil;
+    @try {
+        label = [subscription.context valueForKey:@"label"];
+    } @catch (__unused NSException *exception) {
+        label = nil;
+    }
+    if ([label isKindOfClass:NSString.class] && [label length]) return label;
+    if (subscription.carrierName.length) return subscription.carrierName;
+    return [NSString stringWithFormat:NRMLocalized(@"卡 %ld", @"SIM %ld"), (long)subscription.slot];
 }
 
 static BOOL NRMDataHasAsyncABI(id client, SEL selector) {
@@ -69,58 +124,12 @@ static BOOL NRMDataHasAsyncABI(id client, SEL selector) {
     return ret && ret[0] == 'v' && arg && arg[0] == '@' && block && block[0] == '@' && block[1] == '?';
 }
 
-static NSError *NRMDataError(NSString *message) {
+static NSError *NRMDataError(NSString *reason) {
     return [NSError errorWithDomain:@"com.doimty.nrmanager.datasim" code:1
-        userInfo:@{ NSLocalizedDescriptionKey: message ?: @"failed" }];
+        userInfo:@{ NSLocalizedDescriptionKey: reason ?: NRMLocalized(@"切换失败", @"Switch failed") }];
 }
 
-// One-time diagnostics: candidate selectors and SpringBoard's entitlements.
-static void NRMDataLogDiagnostics(void) {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSString *failure = nil;
-        id client = NRMTelephonyClient(&failure);
-        NRMLog(@"datasim: client %@%@", client ? NSStringFromClass([client class]) : @"nil",
-            failure ? [@" failure=" stringByAppendingString:failure] : @"");
-        for (Class cls = client ? [client class] : Nil; cls && cls != NSObject.class; cls = class_getSuperclass(cls)) {
-            unsigned int count = 0;
-            Method *methods = class_copyMethodList(cls, &count);
-            for (unsigned int i = 0; i < count; i++) {
-                NSString *name = NSStringFromSelector(method_getName(methods[i]));
-                NSString *lower = name.lowercaseString;
-                BOOL dataish = [lower containsString:@"data"];
-                BOOL selectionish = [lower containsString:@"selection"] || [lower containsString:@"preferred"] ||
-                    [lower containsString:@"userdata"] || [lower containsString:@"subscription"] ||
-                    [lower containsString:@"defaultvoice"];
-                if (dataish && selectionish) {
-                    NRMLog(@"datasim: sel %@ -[%@ %@] %s", NSStringFromClass(cls), NSStringFromClass(cls), name,
-                        method_getTypeEncoding(methods[i]) ?: "?");
-                }
-            }
-            free(methods);
-        }
-        void *security = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY | RTLD_LOCAL);
-        NRMSecTaskCreateFromSelfFn createFromSelf =
-            security ? (NRMSecTaskCreateFromSelfFn)dlsym(security, "SecTaskCreateFromSelf") : NULL;
-        NRMSecTaskCopyValueFn copyValue =
-            security ? (NRMSecTaskCopyValueFn)dlsym(security, "SecTaskCopyValueForEntitlement") : NULL;
-        if (createFromSelf && copyValue) {
-            CFTypeRef task = createFromSelf(kCFAllocatorDefault);
-            if (task) {
-                CFTypeRef value = copyValue(task,
-                    CFSTR("com.apple.CommCenter.fine-grained"), NULL);
-                NRMLog(@"datasim: SpringBoard com.apple.CommCenter.fine-grained = %@",
-                    value ? (__bridge id)value : @"(none)");
-                if (value) CFRelease(value);
-                CFRelease(task);
-            }
-        } else {
-            NRMLog(@"datasim: SecTask unavailable, entitlements not logged");
-        }
-    });
-}
-
-// Background queue only.
+// Background queue only. The error's description is user-facing.
 static NSError *NRMSetDataSlotSync(NSInteger slot) {
     long long started = NRMNowMilliseconds();
     NSString *failure = nil;
@@ -128,48 +137,55 @@ static NSError *NRMSetDataSlotSync(NSInteger slot) {
     for (NRMSubscription *subscription in NRMListSubscriptions(&failure) ?: @[]) {
         if (subscription.slot == slot) target = subscription;
     }
-    if (!target) return NRMDataError(failure ?: @"target slot not found");
-    NRMLog(@"datasim: target slot %ld present=%d good=%d data=%d context=%@", (long)slot, target.present,
-        target.good, target.isDataSIM, target.context);
-    if (!target.present || !target.good || !target.context) return NRMDataError(@"target SIM unusable");
+    if (!target || !target.present) {
+        NRMLog(@"datasim: slot %ld absent (%@)", (long)slot, failure ?: @"-");
+        return NRMDataError(NRMLocalized(@"未插卡", @"No SIM"));
+    }
+    if (!target.good || !target.context) {
+        NRMLog(@"datasim: slot %ld unusable good=%d", (long)slot, target.good);
+        return NRMDataError(NRMLocalized(@"卡不可用", @"SIM unavailable"));
+    }
     if (target.isDataSIM) return nil;
     id client = NRMTelephonyClient(&failure);
     SEL selector = NSSelectorFromString(NRMDataSelectionSelector);
-    if (!client) return NRMDataError(failure ?: @"no CoreTelephonyClient");
-    if (!NRMDataHasAsyncABI(client, selector)) {
-        Method method = class_getInstanceMethod([client class], selector);
-        return NRMDataError([NSString stringWithFormat:@"%@ missing or unexpected ABI (%s)",
-            NRMDataSelectionSelector, method ? method_getTypeEncoding(method) : "absent"]);
+    if (!client || !NRMDataHasAsyncABI(client, selector)) {
+        NRMLog(@"datasim: no usable %@ (%@)", NRMDataSelectionSelector, failure ?: @"ABI mismatch");
+        return NRMDataError(NRMLocalized(@"系统接口不兼容", @"Unsupported system"));
     }
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block NSError *result = nil;
-    __block BOOL called = NO;
     @try {
         ((void (*)(id, SEL, id, void (^)(NSError *)))objc_msgSend)(client, selector, target.context,
             ^(NSError *error) {
-                called = YES;
                 result = error;
                 dispatch_semaphore_signal(done);
             });
     } @catch (NSException *exception) {
-        return NRMDataError([NSString stringWithFormat:@"raised %@: %@", exception.name, exception.reason]);
+        NRMLog(@"datasim: %@ raised %@: %@", NRMDataSelectionSelector, exception.name, exception.reason);
+        return NRMDataError(NRMLocalized(@"系统接口不兼容", @"Unsupported system"));
     }
     if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NRMSwitchTimeout * NSEC_PER_SEC))) != 0) {
-        return NRMDataError([NSString stringWithFormat:@"timeout after %.0fs", NRMSwitchTimeout]);
+        NRMLog(@"datasim: %@ timed out after %.0fs", NRMDataSelectionSelector, NRMSwitchTimeout);
+        return NRMDataError(NRMLocalized(@"切换超时", @"Timed out"));
     }
-    NRMLog(@"datasim: %@ completion in %lld ms error=%@ (called=%d)", NRMDataSelectionSelector,
-        NRMNowMilliseconds() - started, result, called);
-    return result;
+    NRMLog(@"datasim: switch to slot %ld returned in %lld ms error=%@", (long)slot,
+        NRMNowMilliseconds() - started, result);
+    return result ? NRMDataError(NRMLocalized(@"切换失败", @"Switch failed")) : nil;
 }
 
-@interface CCNRMDataSIMViewController : CCUIButtonModuleViewController <CTTelephonyNetworkInfoDelegate>
+@interface CCNRMDataSIMViewController : CCUIMenuModuleViewController <CTTelephonyNetworkInfoDelegate>
 @property (nonatomic, strong) CTTelephonyNetworkInfo *networkInfo;
 @property (nonatomic, strong) dispatch_queue_t queue;
 @property (nonatomic, assign) NSInteger pendingSlot;      // 0 = idle
 @property (nonatomic, assign) long long pendingSince;
-@property (nonatomic, assign) BOOL switchable;            // two present, good SIMs
+@property (nonatomic, assign) BOOL pendingDimmed;
+@property (nonatomic, assign) NSUInteger switchToken;
+@property (nonatomic, copy) NSArray<NSDictionary *> *cards; // slot, name, usable; ordered by slot
+@property (nonatomic, copy) NSDictionary<NSNumber *, NSString *> *networks; // slot -> "5G n78"
+@property (nonatomic, assign) NSInteger failedSlot;
+@property (nonatomic, copy) NSString *failureText;
 @property (nonatomic, copy) NSString *glyphKey;
-- (void)render;
+@property (nonatomic, assign) BOOL nrmExpanded;
 @end
 
 @implementation CCNRMDataSIMViewController
@@ -178,59 +194,67 @@ static NSError *NRMSetDataSlotSync(NSInteger slot) {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _queue = dispatch_queue_create("com.doimty.nrmanager.datasim", DISPATCH_QUEUE_SERIAL);
+        _cards = @[];
+        _networks = @{};
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(servingDidUpdate:)
+            name:NRMServingDidUpdateNotification object:nil];
     }
     return self;
 }
 
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = NRMPrefersChinese() ? @"蜂窝数据卡" : @"Cellular Data SIM";
+    self.title = NRMLocalized(@"蜂窝数据", @"Cellular Data");
+    self.indentation = 2;
+    self.useTrailingCheckmarkLayout = YES;
+    self.shouldProvideOwnPlatter = YES;
     self.networkInfo = [[CTTelephonyNetworkInfo alloc] init];
     self.networkInfo.delegate = self;
     __weak typeof(self) weakSelf = self;
     self.networkInfo.serviceSubscriberCellularProvidersDidUpdateNotifier = ^(NSString *service) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NRMLog(@"datasim: providers updated %@", service);
-            [weakSelf reloadSwitchable];
-        });
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf reloadCards]; });
     };
-    NRMLog(@"datasim: viewDidLoad dataService=%@", self.networkInfo.dataServiceIdentifier);
-    dispatch_async(self.queue, ^{ NRMDataLogDiagnostics(); });
-    [self reloadSwitchable];
+    [self forceWhiteHeaderTitle];
+    [self reloadCards];
     [self render];
 }
 
-- (BOOL)shouldBeginTransitionToExpandedContentModule {
-    return NO;
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self forceWhiteHeaderTitle];
+    [self render];
 }
 
 - (void)controlCenterWillPresent {
     [self render];
-    [self reloadSwitchable];
+    [self reloadCards];
+    [self refreshNetworks];
 }
 
-- (void)reloadSwitchable {
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(self.queue, ^{
-        NSInteger usable = 0;
-        NSMutableArray *summary = [NSMutableArray array];
-        for (NRMSubscription *subscription in NRMListSubscriptions(NULL) ?: @[]) {
-            if (subscription.present && subscription.good && subscription.slot > 0) usable++;
-            [summary addObject:[NSString stringWithFormat:@"slot%ld present=%d good=%d data=%d",
-                (long)subscription.slot, subscription.present, subscription.good, subscription.isDataSIM]];
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            CCNRMDataSIMViewController *strongSelf = weakSelf;
-            if (!strongSelf) return;
-            BOOL switchable = usable >= 2;
-            if (switchable != strongSelf.switchable) {
-                NRMLog(@"datasim: switchable=%d [%@]", switchable, [summary componentsJoinedByString:@"; "]);
-            }
-            strongSelf.switchable = switchable;
-            [strongSelf render];
-        });
-    });
+- (BOOL)shouldBeginTransitionToExpandedContentModule {
+    return YES;
 }
+
+- (void)willTransitionToExpandedContentMode:(BOOL)expanded {
+    [super willTransitionToExpandedContentMode:expanded];
+    self.nrmExpanded = expanded;
+    if (expanded) {
+        [self rebuildMenuItems];
+        [self reloadCards];
+        [self refreshNetworks];
+    }
+    [self forceWhiteHeaderTitle];
+}
+
+- (BOOL)_canShowWhileLocked {
+    return YES;
+}
+
+#pragma mark - Data
 
 - (NSInteger)currentDataSlot {
     NSString *service = self.networkInfo.dataServiceIdentifier;
@@ -240,85 +264,326 @@ static NSError *NRMSetDataSlotSync(NSInteger slot) {
     return 0;
 }
 
-- (void)dataServiceIdentifierDidChange:(NSString *)identifier {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        NSInteger slot = [self currentDataSlot];
-        NRMLog(@"datasim: data service -> %@ (slot %ld) pending=%ld after %lld ms", identifier, (long)slot,
-            (long)self.pendingSlot, self.pendingSince ? NRMNowMilliseconds() - self.pendingSince : 0);
-        if (self.pendingSlot && slot == self.pendingSlot) {
-            self.pendingSlot = 0;
-            self.pendingSince = 0;
-            [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
+- (BOOL)switchable {
+    NSInteger usable = 0;
+    for (NSDictionary *card in self.cards) usable += [card[@"usable"] boolValue];
+    return usable >= 2;
+}
+
+- (void)reloadCards {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(self.queue, ^{
+        NSMutableArray *cards = [NSMutableArray array];
+        for (NRMSubscription *subscription in NRMListSubscriptions(NULL) ?: @[]) {
+            if (subscription.slot != 1 && subscription.slot != 2) continue;
+            [cards addObject:@{
+                @"slot": @(subscription.slot),
+                @"name": NRMSimName(subscription),
+                @"usable": @(subscription.present && subscription.good && subscription.context != nil),
+                @"present": @(subscription.present),
+            }];
         }
-        [self render];
+        [cards sortUsingDescriptors:@[ [NSSortDescriptor sortDescriptorWithKey:@"slot" ascending:YES] ]];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            CCNRMDataSIMViewController *strongSelf = weakSelf;
+            if (!strongSelf || [cards isEqualToArray:strongSelf.cards]) return;
+            strongSelf.cards = cards;
+            [strongSelf render];
+            [strongSelf menuContentChanged];
+        });
     });
 }
 
-- (void)buttonTapped:(id)button forEvent:(UIEvent *)event {
-    NSInteger from = [self currentDataSlot];
-    NRMLog(@"datasim: tap from slot %ld pending=%ld switchable=%d", (long)from, (long)self.pendingSlot,
-        self.switchable);
-    if (self.pendingSlot || from == 0 || !self.switchable) {
-        [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeError];
+- (void)refreshNetworks {
+    [[NRMServing shared] refreshWithOptions:NRMSampleAllSIMs | NRMSampleNoMeasure timeout:1.5
+                                     reason:@"datasim" completion:nil];
+}
+
+- (void)servingDidUpdate:(NSNotification *)notification {
+    NSMutableDictionary *networks = [NSMutableDictionary dictionary];
+    for (NSDictionary *sample in [NRMServing shared].samples) {
+        NSString *text = NRMNetworkText(sample);
+        if (text && [sample[@"slot"] integerValue] > 0) networks[sample[@"slot"]] = text;
+    }
+    if ([networks isEqualToDictionary:self.networks]) return;
+    self.networks = networks;
+    [self menuContentChanged];
+}
+
+- (void)dataServiceIdentifierDidChange:(NSString *)identifier {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSInteger slot = [self currentDataSlot];
+        NRMLog(@"datasim: data service -> slot %ld pending=%ld after %lld ms", (long)slot, (long)self.pendingSlot,
+            self.pendingSince ? NRMNowMilliseconds() - self.pendingSince : 0);
+        if (self.pendingSlot && slot == self.pendingSlot) {
+            [self endPending];
+            [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
+            [self refreshNetworks];
+        }
         [self render];
+        [self syncMenuSelection];
+    });
+}
+
+#pragma mark - Switching
+
+- (void)switchToSlot:(NSInteger)target {
+    NSInteger from = [self currentDataSlot];
+    NRMLog(@"datasim: switch %ld -> %ld pending=%ld switchable=%d", (long)from, (long)target,
+        (long)self.pendingSlot, [self switchable]);
+    if (target == from) return;
+    if (self.pendingSlot || from == 0 || ![self switchable]) {
+        NSString *reason = nil;
+        for (NSDictionary *card in self.cards) {
+            if ([card[@"slot"] integerValue] == target && ![card[@"usable"] boolValue]) {
+                reason = [card[@"present"] boolValue] ? NRMLocalized(@"卡不可用", @"SIM unavailable")
+                                                      : NRMLocalized(@"未插卡", @"No SIM");
+            }
+        }
+        if (!self.pendingSlot) [self showFailure:reason forSlot:target];
+        else [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeError];
         return;
     }
-    NSInteger to = from == 1 ? 2 : 1;
-    self.pendingSlot = to;
+    NSUInteger token = ++self.switchToken;
+    self.pendingSlot = target;
     self.pendingSince = NRMNowMilliseconds();
+    self.pendingDimmed = NO;
+    self.failedSlot = 0;
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     [self render];
+    [self syncMenuSelection];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NRMPendingDimDelay * NSEC_PER_SEC)),
+        dispatch_get_main_queue(), ^{
+            if (self.switchToken != token || !self.pendingSlot) return;
+            self.pendingDimmed = YES;
+            [self render];
+        });
     __weak typeof(self) weakSelf = self;
     dispatch_async(self.queue, ^{
-        NRMDataLogDiagnostics();
-        NSError *error = NRMSetDataSlotSync(to);
+        NSError *error = NRMSetDataSlotSync(target);
         dispatch_async(dispatch_get_main_queue(), ^{
             CCNRMDataSIMViewController *strongSelf = weakSelf;
-            if (!strongSelf || strongSelf.pendingSlot != to) return;
+            if (!strongSelf || strongSelf.switchToken != token || strongSelf.pendingSlot != target) return;
             if (error) {
-                NRMLog(@"datasim: switch to slot %ld FAILED: %@", (long)to, error.localizedDescription);
-                strongSelf.pendingSlot = 0;
-                strongSelf.pendingSince = 0;
-                [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeError];
-                [strongSelf render];
+                [strongSelf endPending];
+                [strongSelf showFailure:error.localizedDescription forSlot:target];
                 return;
             }
-            NRMLog(@"datasim: switch to slot %ld accepted, waiting for data line", (long)to);
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NRMConfirmGrace * NSEC_PER_SEC)),
                 dispatch_get_main_queue(), ^{
-                    if (strongSelf.pendingSlot != to) return;
-                    NRMLog(@"datasim: no data-line change within %.0fs; now slot %ld (service %@)", NRMConfirmGrace,
-                        (long)[strongSelf currentDataSlot], strongSelf.networkInfo.dataServiceIdentifier);
-                    strongSelf.pendingSlot = 0;
-                    strongSelf.pendingSince = 0;
-                    [strongSelf render];
+                    if (strongSelf.switchToken != token || strongSelf.pendingSlot != target) return;
+                    NRMLog(@"datasim: data line still on slot %ld after %.0fs", (long)[strongSelf currentDataSlot],
+                        NRMConfirmGrace);
+                    [strongSelf endPending];
+                    [strongSelf showFailure:NRMLocalized(@"切换超时", @"Timed out") forSlot:target];
                 });
         });
     });
 }
 
+- (void)endPending {
+    self.pendingSlot = 0;
+    self.pendingSince = 0;
+    self.pendingDimmed = NO;
+}
+
+- (void)showFailure:(NSString *)reason forSlot:(NSInteger)slot {
+    NRMLog(@"datasim: switch to slot %ld failed: %@", (long)slot, reason ?: @"-");
+    [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeError];
+    self.failedSlot = slot;
+    self.failureText = reason ?: NRMLocalized(@"切换失败", @"Switch failed");
+    [self render];
+    [self syncMenuSelection];
+    NSUInteger token = self.switchToken;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NRMFailureShown * NSEC_PER_SEC)),
+        dispatch_get_main_queue(), ^{
+            if (self.failedSlot != slot || self.switchToken != token) return;
+            self.failedSlot = 0;
+            self.failureText = nil;
+            [self syncMenuSelection];
+        });
+}
+
+// Collapsed tap: the other SIM, at once. super flips `selected`; render puts
+// the real state back.
+- (void)buttonTapped:(id)button forEvent:(UIEvent *)event {
+    NSInteger from = [self currentDataSlot];
+    [self switchToSlot:from == 1 ? 2 : 1];
+    [super buttonTapped:button forEvent:event];
+    self.glyphKey = nil;
+    [self render];
+}
+
+// Menu row tap.
+- (void)_handleActionTapped:(CCUIMenuModuleItemView *)view {
+    NSInteger slot = 0;
+    if ([view isKindOfClass:NSClassFromString(@"CCUIMenuModuleItemView")]) {
+        id item = view.menuItem;
+        if ([item respondsToSelector:@selector(identifier)]) slot = NRMSlotFromIdentifier([item identifier]);
+    }
+    if (!slot) {
+        [super _handleActionTapped:view];
+        return;
+    }
+    [self switchToSlot:slot];
+    [super _handleActionTapped:view];
+    [self syncMenuSelection];
+}
+
+#pragma mark - Collapsed glyph
+
 - (void)render {
     if (!self.isViewLoaded) return;
     NSInteger current = [self currentDataSlot];
-    BOOL pending = self.pendingSlot != 0;
-    NSInteger slot = pending ? self.pendingSlot : (self.switchable ? current : 0);
+    NSInteger slot = self.pendingSlot ?: current;
     BOOL lit = slot == 2;
+    BOOL dim = self.pendingDimmed || (slot != 0 && ![self switchable] && self.cards.count > 0);
     if (self.selected != lit) self.selected = lit;
-    NSString *text = NRMSlotText(slot);
-    NSString *key = [NSString stringWithFormat:@"%@|%d", text, pending];
+    NSString *key = [NSString stringWithFormat:@"%ld|%d|%d", (long)slot, lit, dim];
     if ([key isEqualToString:self.glyphKey]) return;
-    NRMLog(@"datasim: glyph %@ -> %@ (current=%ld switchable=%d)", self.glyphKey ?: @"(none)", key,
-        (long)current, self.switchable);
+    NRMLog(@"datasim: glyph %@ -> %@", self.glyphKey ?: @"(none)", key);
     self.glyphKey = key;
-    CGFloat alpha = pending ? 0.55 : 1.0;
+    CGFloat alpha = dim ? 0.45 : 1.0;
     UIColor *white = [UIColor.whiteColor colorWithAlphaComponent:alpha];
     UIColor *accent = [NRMDataTileAccent() colorWithAlphaComponent:alpha];
     [UIView performWithoutAnimation:^{
+        self.glyphImage = NRMSimGlyph(slot > 0 ? [NSString stringWithFormat:@"%ld", (long)slot] : nil);
         self.glyphColor = white;
         self.selectedGlyphColor = accent;
-        self.glyphImage = NRMDataGlyph(text, white);
-        self.selectedGlyphImage = NRMDataGlyph(text, accent);
+        CCUIButtonModuleView *buttonView = [self respondsToSelector:@selector(buttonView)] ? self.buttonView : nil;
+        if ([buttonView isKindOfClass:NSClassFromString(@"CCUIButtonModuleView")]) {
+            buttonView.glyphColor = white;
+            buttonView.selectedGlyphColor = accent;
+            if ([buttonView respondsToSelector:@selector(_updateForStateChange)]) [buttonView _updateForStateChange];
+        }
     }];
+}
+
+#pragma mark - Menu
+
+- (void)forceWhiteHeaderTitle {
+    id titleLabel = nil;
+    @try {
+        titleLabel = [self valueForKey:@"_titleLabel"];
+    } @catch (__unused NSException *exception) {
+        titleLabel = nil;
+    }
+    if ([titleLabel isKindOfClass:UILabel.class]) ((UILabel *)titleLabel).textColor = UIColor.whiteColor;
+}
+
+- (NSArray *)menuItemViews {
+    id views = nil;
+    @try {
+        views = [self valueForKey:@"_menuItemsViews"];
+    } @catch (__unused NSException *exception) {
+        views = nil;
+    }
+    if ([views isKindOfClass:NSArray.class] && [views count]) return views;
+    id container = nil;
+    @try {
+        container = [self valueForKey:@"_menuItemsContainer"];
+    } @catch (__unused NSException *exception) {
+        container = nil;
+    }
+    return [container isKindOfClass:UIStackView.class] ? ((UIStackView *)container).arrangedSubviews : @[];
+}
+
+- (NSString *)subtitleForSlot:(NSInteger)slot usable:(BOOL)usable present:(BOOL)present {
+    if (slot == self.failedSlot && self.failureText) return self.failureText;
+    if (slot == self.pendingSlot) return NRMLocalized(@"正在切换…", @"Switching…");
+    if (!present) return NRMLocalized(@"未插卡", @"No SIM");
+    if (!usable) return NRMLocalized(@"卡不可用", @"SIM unavailable");
+    return self.networks[@(slot)] ?: @" ";
+}
+
+- (NSArray<NSDictionary *> *)menuRows {
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSDictionary *card in self.cards) {
+        NSInteger slot = [card[@"slot"] integerValue];
+        [rows addObject:@{
+            @"id": NRMSlotIdentifier(slot),
+            @"title": card[@"name"] ?: @"",
+            @"subtitle": [self subtitleForSlot:slot usable:[card[@"usable"] boolValue]
+                                       present:[card[@"present"] boolValue]],
+        }];
+    }
+    return rows;
+}
+
+- (void)rebuildMenuItems {
+    Class itemClass = NSClassFromString(@"CCUIMenuModuleItem");
+    if (!itemClass) return;
+    NSInteger checked = self.pendingSlot ?: [self currentDataSlot];
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSDictionary *row in [self menuRows]) {
+        CCUIMenuModuleItem *item = [(CCUIMenuModuleItem *)[itemClass alloc] initWithTitle:row[@"title"] identifier:row[@"id"] handler:nil];
+        item.subtitle = row[@"subtitle"];
+        item.selected = NRMSlotFromIdentifier(row[@"id"]) == checked;
+        [items addObject:item];
+    }
+    self.menuItems = items;
+    [self syncMenuSelection];
+}
+
+// Names or the set of SIMs changed: rebuild. Only subtitles changed: write them
+// in place (setMenuItems rebuilds every row view, which flickers).
+- (void)menuContentChanged {
+    if (!self.nrmExpanded) return;
+    NSArray *views = [self menuItemViews];
+    NSArray *rows = [self menuRows];
+    BOOL sameRows = views.count == rows.count;
+    for (NSUInteger i = 0; sameRows && i < rows.count; i++) {
+        id view = views[i];
+        CCUIMenuModuleItem *item = [view respondsToSelector:@selector(menuItem)] ? [view menuItem] : nil;
+        sameRows = [item.identifier isEqual:rows[i][@"id"]] && [item.title isEqual:rows[i][@"title"]];
+    }
+    if (!sameRows) {
+        [self rebuildMenuItems];
+        return;
+    }
+    [self syncMenuSelection];
+}
+
+- (void)syncMenuSelection {
+    if (!self.isViewLoaded) return;
+    NSInteger checked = self.pendingSlot ?: [self currentDataSlot];
+    NSMutableDictionary *byID = [NSMutableDictionary dictionary];
+    for (NSDictionary *row in [self menuRows]) byID[row[@"id"]] = row;
+    for (id view in [self menuItemViews]) {
+        if (![view isKindOfClass:NSClassFromString(@"CCUIMenuModuleItemView")]) continue;
+        CCUIMenuModuleItemView *itemView = view;
+        CCUIMenuModuleItem *item = itemView.menuItem;
+        NSInteger slot = NRMSlotFromIdentifier(item.identifier);
+        if (!slot) continue;
+        BOOL selected = slot == checked;
+        item.selected = selected;
+        item.busy = slot == self.pendingSlot;
+        if (!selected && !item.busy) itemView.trailingView = nil;
+        NSString *subtitle = byID[item.identifier][@"subtitle"];
+        if (subtitle && ![subtitle isEqualToString:item.subtitle]) item.subtitle = subtitle;
+        id label = nil;
+        @try {
+            label = [itemView valueForKey:@"_subtitleLabel"];
+        } @catch (__unused NSException *exception) {
+            label = nil;
+        }
+        if ([label isKindOfClass:UILabel.class]) {
+            UILabel *subtitleLabel = label;
+            if (subtitle && ![subtitleLabel.text isEqualToString:subtitle]) subtitleLabel.text = subtitle;
+            BOOL failed = slot == self.failedSlot && self.failureText;
+            static char NRMOriginalColorKey;
+            UIColor *original = objc_getAssociatedObject(subtitleLabel, &NRMOriginalColorKey);
+            if (failed && !original && subtitleLabel.textColor) {
+                objc_setAssociatedObject(subtitleLabel, &NRMOriginalColorKey, subtitleLabel.textColor,
+                    OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                subtitleLabel.textColor = UIColor.systemRedColor;
+            } else if (!failed && original) {
+                subtitleLabel.textColor = original;
+                objc_setAssociatedObject(subtitleLabel, &NRMOriginalColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
+    if ([self respondsToSelector:@selector(_updateLeadingAndTrailingViews)]) [self _updateLeadingAndTrailingViews];
 }
 
 @end
@@ -334,7 +599,8 @@ static NSError *NRMSetDataSlotSync(NSInteger slot) {
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _contentViewController = [[CCNRMDataSIMViewController alloc] init];
+        _contentViewController = (UIViewController<CCUIContentModuleContentViewController> *)
+            [[CCNRMDataSIMViewController alloc] init];
     }
     return self;
 }

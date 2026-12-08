@@ -56,3 +56,40 @@
 - (void)buttonTapped:(id)button forEvent:(UIEvent *)event;
 
 @end
+
+// Menu module (the data-SIM tile). Same members the insulation Control Center
+// module uses on iOS 15.1.1; everything else stays undeclared.
+@interface CCUIButtonModuleView : UIControl
+@property (nonatomic, strong) UIColor *glyphColor;
+@property (nonatomic, strong) UIColor *selectedGlyphColor;
+- (void)_updateForStateChange;
+@end
+
+@interface CCUIButtonModuleViewController (NRMMenu)
+@property (nonatomic, readonly) CCUIButtonModuleView *buttonView;
+@end
+
+@interface CCUIMenuModuleItem : NSObject
+@property (nonatomic, copy) NSString *identifier;
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy) NSString *subtitle;
+@property (nonatomic, copy) id handler;
+@property (nonatomic, assign, getter=isBusy) BOOL busy;
+@property (nonatomic, assign, getter=isSelected) BOOL selected;
+- (instancetype)initWithTitle:(NSString *)title identifier:(NSString *)identifier handler:(id)handler;
+@end
+
+@interface CCUIMenuModuleItemView : UIControl
+@property (nonatomic, strong) UIView *trailingView;
+@property (nonatomic, strong) CCUIMenuModuleItem *menuItem;
+@end
+
+@interface CCUIMenuModuleViewController : CCUIButtonModuleViewController
+@property (nonatomic, strong) NSMutableArray *menuItems;
+@property (nonatomic, assign) NSUInteger indentation;
+@property (nonatomic, assign) BOOL shouldProvideOwnPlatter;
+@property (nonatomic, assign) BOOL useTrailingCheckmarkLayout;
+- (void)willTransitionToExpandedContentMode:(BOOL)animated;
+- (void)_handleActionTapped:(CCUIMenuModuleItemView *)view;
+- (void)_updateLeadingAndTrailingViews;
+@end
