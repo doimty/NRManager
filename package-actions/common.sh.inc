@@ -1,5 +1,7 @@
+# Routine progress stays quiet: package managers print stderr in red, so only
+# warnings (something the user must act on) are written there.
 note() {
-    printf 'NR Manager: %s\n' "$1" >&2
+    :
 }
 
 warn() {

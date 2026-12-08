@@ -6,6 +6,8 @@
   修复：控制中心按钮和设置页的日志写入 com.doimty.nrmanager.ui.log（2.0.7 没写进文件）。
 - UI: both Control Center tiles draw their text in the default system font instead of SF Rounded.
   界面：两个控制中心按钮改用系统默认字体。
+- Install: routine install/uninstall notes are no longer printed (package managers show them in red); warnings still are.
+  安装：不再输出常规安装提示（包管理器显示为红字），警告照常显示。
 
 ## 2.0.7 (diagnostic log build)
 
