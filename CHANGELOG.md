@@ -4,8 +4,8 @@
 
 - Fix: the Control Center tiles and Settings now write their log to /var/tmp/com.doimty.nrmanager.ui.log (2.0.7 only sent it to the system log; the daemon's log is root-owned).
   修复：控制中心按钮和设置页的日志写入 com.doimty.nrmanager.ui.log（2.0.7 没写进文件）。
-- UI: the data-SIM tile draws 卡1/卡2 in the default system font; the band tile keeps the rounded font and is always drawn unselected (white text on the dark platter), as in 2.0.6.
-  界面：数据卡按钮改用系统默认字体；频段按钮恢复圆体，并始终显示为未按下状态（与 2.0.6 一致）。
+- UI: the data-SIM tile draws 卡1/卡2 in the default system font; the band tile goes back to the 1.x look: orange text in the regular system font, always drawn unselected.
+  界面：数据卡按钮改用系统默认字体；频段按钮恢复 1.x 的橙色系统字体，并始终显示为未按下状态。
 - Install: routine install/uninstall notes are no longer printed (package managers show them in red); warnings still are.
   安装：不再输出常规安装提示（包管理器显示为红字），警告照常显示。
 

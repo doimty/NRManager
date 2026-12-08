@@ -31,9 +31,8 @@ static UIImage *NRMTextGlyph(NSString *text, UIColor *color) {
     label.textAlignment = NSTextAlignmentCenter;
     label.adjustsFontSizeToFitWidth = YES;
     label.minimumScaleFactor = 0.65;
-    UIFont *font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
-    UIFontDescriptor *rounded = [font.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
-    label.font = rounded ? [UIFont fontWithDescriptor:rounded size:16.0] : font;
+    // The 1.x tile's look: plain system font, 15 pt regular.
+    label.font = [UIFont systemFontOfSize:15.0];
     UIGraphicsBeginImageContextWithOptions(label.bounds.size, NO, 0.0);
     [label.layer renderInContext:UIGraphicsGetCurrentContext()];
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
@@ -59,9 +58,9 @@ static UIImage *NRMSymbolGlyph(UIColor *color) {
 static void NRMTileStateChanged(CFNotificationCenterRef center, void *observer, CFStringRef name,
                                 const void *object, CFDictionaryRef userInfo);
 
-// Same accent as the Settings page (systemIndigo, light variant: the lit tile is white).
+// The 1.x tile's orange (systemOrange, #FF9500), drawn on the unselected platter.
 static UIColor *NRMTileAccent(void) {
-    return [UIColor colorWithRed:0.345 green:0.337 blue:0.839 alpha:1.0];
+    return [UIColor colorWithRed:1.00 green:0.58 blue:0.00 alpha:1.0];
 }
 
 // Three tiers, fastest first:
@@ -248,7 +247,7 @@ static const long long NRMBandFreshMilliseconds = 60 * 1000;
 }
 
 - (void)publishText:(NSString *)text restricted:(BOOL)restricted detail:(NSString *)detail {
-    // Always drawn unselected (white glyph on the dark platter): the band is
+    // Always drawn unselected (orange glyph on the dark platter): the band is
     // information, not an on/off state, and the selected white platter read
     // as a pressed button.
     if (self.selected) self.selected = NO;
@@ -259,9 +258,9 @@ static const long long NRMBandFreshMilliseconds = 60 * 1000;
     self.glyphKey = key;
     UIColor *accent = NRMTileAccent();
     [UIView performWithoutAnimation:^{
-        self.glyphColor = UIColor.whiteColor;
+        self.glyphColor = accent;
         self.selectedGlyphColor = accent;
-        self.glyphImage = text.length ? NRMTextGlyph(text, UIColor.whiteColor) : NRMSymbolGlyph(UIColor.whiteColor);
+        self.glyphImage = text.length ? NRMTextGlyph(text, accent) : NRMSymbolGlyph(accent);
         self.selectedGlyphImage = text.length ? NRMTextGlyph(text, accent) : NRMSymbolGlyph(accent);
     }];
 }
