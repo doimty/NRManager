@@ -11,7 +11,7 @@
 #import "../Shared/NRMServing.h"
 
 #ifndef NRM_VERSION
-#define NRM_VERSION "2.0.8"
+#define NRM_VERSION "2.0.9"
 #endif
 
 // Spacing scale: 8 / 12 / 16 / 20. Radii: card 22, inner element 12, capsules
@@ -88,6 +88,53 @@ static UIColor *NRMAccent(void) {
     return UIColor.systemIndigoColor;
 }
 
+// Dark-mode legibility (2.0.9): text and glyphs drawn on tinted or glass
+// surfaces are lifted toward white until they reach >= 4.8:1 on the worst
+// surface. Light mode returns the original colours unchanged.
+static CGFloat NRMLinear(CGFloat c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
+static CGFloat NRMLuminance(CGFloat r, CGFloat g, CGFloat b) {
+    return 0.2126 * NRMLinear(r) + 0.7152 * NRMLinear(g) + 0.0722 * NRMLinear(b);
+}
+/// 深色：往白色提亮，直到在"26% 自身色 + #1F1F29 卡片"上 ≥ 4.8:1
+static UIColor *NRMLiftForDark(UIColor *resolved) {
+    CGFloat r, g, b, a;
+    if (![resolved getRed:&r green:&g blue:&b alpha:&a]) return resolved;
+    r = MIN(MAX(r, 0.0), 1.0); g = MIN(MAX(g, 0.0), 1.0); b = MIN(MAX(b, 0.0), 1.0);
+    const CGFloat cr = 31.0 / 255.0, cg = 31.0 / 255.0, cb = 41.0 / 255.0;
+    CGFloat surface = NRMLuminance(cr + (r - cr) * 0.26, cg + (g - cg) * 0.26, cb + (b - cb) * 0.26);
+    for (NSInteger step = 0; step <= 50; step++) {
+        CGFloat f = step * 0.02;
+        CGFloat x = r + (1.0 - r) * f, y = g + (1.0 - g) * f, z = b + (1.0 - b) * f;
+        CGFloat l = NRMLuminance(x, y, z);
+        if ((MAX(l, surface) + 0.05) / (MIN(l, surface) + 0.05) >= 4.8)
+            return [UIColor colorWithRed:x green:y blue:z alpha:1.0];
+    }
+    return UIColor.whiteColor;
+}
+static UIColor *NRMInk(UIColor *tint) {
+    if (!tint) return nil;
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        UIColor *resolved = [tint resolvedColorWithTraitCollection:traits];
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? NRMLiftForDark(resolved) : resolved;
+    }];
+}
+static UIColor *NRMTertiaryText(void) {
+    static UIColor *color;
+    if (!color) color = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        if (traits.userInterfaceStyle != UIUserInterfaceStyleDark)
+            return [UIColor.tertiaryLabelColor resolvedColorWithTraitCollection:traits];
+        CGFloat alpha = traits.accessibilityContrast == UIAccessibilityContrastHigh ? 0.62 : 0.50;
+        return [UIColor colorWithRed:235.0/255.0 green:235.0/255.0 blue:245.0/255.0 alpha:alpha];
+    }];
+    return color;
+}
+static UIColor *NRMCardFill(void) {
+    static UIColor *color;
+    if (!color) color = NRMDynamic(UIColor.clearColor,
+        [UIColor colorWithRed:30.0/255.0 green:30.0/255.0 blue:38.0/255.0 alpha:0.50]);
+    return color;
+}
+
 /// Fill of an unselected glass element (tile, capsule, track).
 static UIColor *NRMGlassFill(void) {
     static UIColor *color;
@@ -98,7 +145,7 @@ static UIColor *NRMGlassFill(void) {
 /// Hairline edge of an unselected glass element.
 static UIColor *NRMGlassEdge(void) {
     static UIColor *color;
-    if (!color) color = NRMDynamic([UIColor colorWithWhite:0.0 alpha:0.07], [UIColor colorWithWhite:1.0 alpha:0.12]);
+    if (!color) color = NRMDynamic([UIColor colorWithWhite:0.0 alpha:0.07], [UIColor colorWithWhite:1.0 alpha:0.16]);
     return color;
 }
 
@@ -114,7 +161,7 @@ static UIColor *NRMCardEdge(void) {
 // edge is a faint dark hairline instead of a white one.
 static UIColor *NRMCardOutline(void) {
     static UIColor *color;
-    if (!color) color = NRMDynamic([UIColor colorWithWhite:0.0 alpha:0.10], [UIColor colorWithWhite:1.0 alpha:0.12]);
+    if (!color) color = NRMDynamic([UIColor colorWithWhite:0.0 alpha:0.10], [UIColor colorWithWhite:1.0 alpha:0.16]);
     return color;
 }
 
@@ -231,9 +278,9 @@ static CGFloat NRMChipHeight(void) {
     }
     UIColor *indigo = [UIColor.systemIndigoColor resolvedColorWithTraitCollection:self.traitCollection];
     UIColor *teal = [UIColor.systemTealColor resolvedColorWithTraitCollection:self.traitCollection];
-    self.glowA.colors = @[ (id)[indigo colorWithAlphaComponent:dark ? 0.20 : 0.16].CGColor,
+    self.glowA.colors = @[ (id)[indigo colorWithAlphaComponent:dark ? 0.12 : 0.16].CGColor,
                            (id)[indigo colorWithAlphaComponent:0.0].CGColor ];
-    self.glowB.colors = @[ (id)[teal colorWithAlphaComponent:dark ? 0.10 : 0.12].CGColor,
+    self.glowB.colors = @[ (id)[teal colorWithAlphaComponent:dark ? 0.06 : 0.12].CGColor,
                            (id)[teal colorWithAlphaComponent:0.0].CGColor ];
     [CATransaction commit];
 }
@@ -349,12 +396,12 @@ static CGFloat NRMChipHeight(void) {
             self.layer.borderWidth = NRMHairline();
             self.layer.borderColor = [resolved colorWithAlphaComponent:0.30].CGColor;
         }
-        self.titleLabel.textColor = tint;
+        self.titleLabel.textColor = NRMInk(tint);
     } else {
         NRMStyleGlass(self, traits);
-        self.titleLabel.textColor = enabled ? NRMAccent() : UIColor.tertiaryLabelColor;
+        self.titleLabel.textColor = enabled ? NRMInk(NRMAccent()) : NRMTertiaryText();
     }
-    self.spinner.color = tint ?: UIColor.secondaryLabelColor;
+    self.spinner.color = tint ? NRMInk(tint) : UIColor.secondaryLabelColor;
     self.enabled = enabled;
     self.accessibilityTraits = enabled ? UIAccessibilityTraitButton : (UIAccessibilityTraitButton | UIAccessibilityTraitNotEnabled);
 }
@@ -392,7 +439,7 @@ static CGFloat NRMChipHeight(void) {
 - (void)setText:(NSString *)text color:(UIColor *)color traits:(UITraitCollection *)traits {
     self.label.font = NRMChipFont();
     self.label.text = text;
-    self.label.textColor = color;
+    self.label.textColor = NRMInk(color);
     UIColor *resolved = [color resolvedColorWithTraitCollection:traits];
     self.backgroundColor = [resolved colorWithAlphaComponent:NRMIsDark(traits) ? 0.18 : 0.12];
     self.layer.borderWidth = NRMHairline();
@@ -469,6 +516,7 @@ static CGFloat NRMChipHeight(void) {
         _glassView.layer.cornerRadius = NRMCardRadius;
         _glassView.layer.cornerCurve = kCACornerCurveContinuous;
         _glassView.clipsToBounds = YES;
+        _glassView.contentView.backgroundColor = NRMCardFill();
         _tintView = [UIView new];
         _tintView.userInteractionEnabled = NO;
         _card = [UIView new];
@@ -527,7 +575,7 @@ static CGFloat NRMChipHeight(void) {
     BOOL hide = ![self drawsCard];
     if (self.shadowView.hidden != hide) self.shadowView.hidden = hide;
     // Light mode: no shadow. It bled through the translucent card as a grey band.
-    self.shadowView.layer.shadowOpacity = dark ? 0.28 : 0.0;
+    self.shadowView.layer.shadowOpacity = dark ? 0.40 : 0.0;
     UIColor *tint = [self cardTint];
     self.glassView.layer.borderWidth = NRMHairline();
     if (tint) {
@@ -613,7 +661,7 @@ static CGFloat NRMChipHeight(void) {
     self = [super initWithFrame:frame];
     if (self) {
         _chevron = [[UIImageView alloc] initWithImage:NRMSymbol(@"chevron.down", 13, UIImageSymbolWeightSemibold)];
-        _chevron.tintColor = UIColor.tertiaryLabelColor;
+        _chevron.tintColor = NRMTertiaryText();
         _chevron.contentMode = UIViewContentModeCenter;
         _chevron.userInteractionEnabled = NO;
         [self addSubview:_chevron];
@@ -804,7 +852,7 @@ static const CGFloat NRMIconSize = 56.0;
             (sim.present ? NRMLocalized(@"Unknown carrier") : NRMLocalized(@"Not inserted"));
         segment.dataChip.hidden = !sim.isDataSIM;
         [segment.dataChip setText:NRMLocalized(@"Data") color:UIColor.systemGreenColor traits:traits];
-        segment.slotLabel.textColor = chosen ? NRMAccent() : UIColor.labelColor;
+        segment.slotLabel.textColor = chosen ? NRMInk(NRMAccent()) : UIColor.labelColor;
         segment.accessibilityLabel = [NSString stringWithFormat:@"%@ %@%@", segment.slotLabel.text,
             segment.carrierLabel.text, sim.isDataSIM ? [@" " stringByAppendingString:NRMLocalized(@"Data")] : @""];
         segment.accessibilityTraits = UIAccessibilityTraitButton | (chosen ? UIAccessibilityTraitSelected : 0);
@@ -820,7 +868,7 @@ static const CGFloat NRMIconSize = 56.0;
     [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0
                         options:UIViewAnimationOptionBeginFromCurrentState animations:^{
         for (NRMSIMSegment *other in self.segments) {
-            other.slotLabel.textColor = other.tag == segment.tag ? NRMAccent() : UIColor.labelColor;
+            other.slotLabel.textColor = other.tag == segment.tag ? NRMInk(NRMAccent()) : UIColor.labelColor;
         }
         [self setNeedsLayout];
         [self layoutIfNeeded];
@@ -934,7 +982,7 @@ static const CGFloat NRMRefreshSize = 30.0;
     self.headingLabel.font = NRMTitleFont();
     self.headingLabel.text = NRMLocalized(@"Live status");
     NRMStyleGlass(self.refreshButton, traits);
-    self.refreshIcon.tintColor = NRMAccent();
+    self.refreshIcon.tintColor = NRMInk(NRMAccent());
     BOOL spinning = !model.loaded || model.busy;
     if (spinning) [self.spinner startAnimating]; else [self.spinner stopAnimating];
     self.refreshIcon.hidden = spinning;
@@ -978,7 +1026,7 @@ static const CGFloat NRMRefreshSize = 30.0;
         row.badge.text = [NSString stringWithFormat:@"%ld", (long)sim.slot];
         if (current) {
             NRMStyleTinted(row.badge, NRMAccent(), traits);
-            row.badge.textColor = NRMAccent();
+            row.badge.textColor = NRMInk(NRMAccent());
         } else {
             NRMStyleGlass(row.badge, traits);
             row.badge.textColor = UIColor.secondaryLabelColor;
@@ -1134,7 +1182,7 @@ static NRMGridMetrics NRMGridMetricsFor(CGFloat cardWidth, NSUInteger count) {
     if (self) {
         _bandLabel = NRMLabel(NRMTileFont(), UIColor.labelColor, 1);
         _bandLabel.textAlignment = NSTextAlignmentCenter;
-        _hintLabel = NRMLabel(NRMHintFont(), UIColor.tertiaryLabelColor, 1);
+        _hintLabel = NRMLabel(NRMHintFont(), NRMTertiaryText(), 1);
         _hintLabel.textAlignment = NSTextAlignmentCenter;
         _hintLabel.adjustsFontSizeToFitWidth = YES;
         _hintLabel.minimumScaleFactor = 0.7;
@@ -1150,13 +1198,14 @@ static NRMGridMetrics NRMGridMetricsFor(CGFloat cardWidth, NSUInteger count) {
     if (on) {
         NRMStyleTinted(self, NRMAccent(), traits);
         self.bandLabel.font = NRMTileOnFont();
-        self.bandLabel.textColor = NRMAccent();
-        self.hintLabel.textColor = [[NRMAccent() resolvedColorWithTraitCollection:traits] colorWithAlphaComponent:0.75];
+        self.bandLabel.textColor = NRMInk(NRMAccent());
+        self.hintLabel.textColor = [[NRMInk(NRMAccent()) resolvedColorWithTraitCollection:traits]
+            colorWithAlphaComponent:NRMIsDark(traits) ? 0.85 : 0.75];
     } else {
         NRMStyleGlass(self, traits);
         self.bandLabel.font = NRMTileFont();
         self.bandLabel.textColor = UIColor.secondaryLabelColor;
-        self.hintLabel.textColor = UIColor.tertiaryLabelColor;
+        self.hintLabel.textColor = NRMTertiaryText();
     }
 }
 - (void)layoutSubviews {
@@ -1226,8 +1275,8 @@ static NRMGridMetrics NRMGridMetricsFor(CGFloat cardWidth, NSUInteger count) {
     [self.foldHeader addTarget:self action:@selector(foldTapped) forControlEvents:UIControlEventTouchUpInside];
     self.headingLabel = NRMLabel(NRMTitleFont(), UIColor.labelColor, 1);
     self.countLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
-    self.noteLabel = NRMLabel(NRMFootnoteFont(), UIColor.tertiaryLabelColor, 0);
-    self.emptyLabel = NRMLabel(NRMFootnoteFont(), UIColor.tertiaryLabelColor, 0);
+    self.noteLabel = NRMLabel(NRMFootnoteFont(), NRMTertiaryText(), 0);
+    self.emptyLabel = NRMLabel(NRMFootnoteFont(), NRMTertiaryText(), 0);
     self.allButton = [NRMGlassButton new];
     [self.allButton addTarget:self action:@selector(selectAllTapped) forControlEvents:UIControlEventTouchUpInside];
     self.noneButton = [NRMGlassButton new];
@@ -1333,7 +1382,7 @@ static NRMGridMetrics NRMGridMetricsFor(CGFloat cardWidth, NSUInteger count) {
         tile.servingDot.hidden = servingBand != band;
         [tile.servingDot setGlowColor:UIColor.systemGreenColor traits:traits];
         tile.enabled = editable;
-        tile.restingAlpha = editable ? 1.0 : 0.45;
+        tile.restingAlpha = editable ? 1.0 : (NRMIsDark(traits) ? 0.55 : 0.45);
         tile.accessibilityLabel = [NSString stringWithFormat:@"%@%@%@", tile.bandLabel.text,
             tile.hintLabel.text ? [@" " stringByAppendingString:tile.hintLabel.text] : @"",
             servingBand == band ? [@", " stringByAppendingString:NRMLocalized(@"in use")] : @""];
@@ -1613,7 +1662,7 @@ static NSString *NRMDiagnosticLine(void) {
     NSMutableArray *buttons = [NSMutableArray array], *dots = [NSMutableArray array];
     for (NSInteger i = 0; i < 3; i++) [buttons addObject:[self linkButtonWithTag:i]];
     for (NSInteger i = 0; i < 2; i++) {
-        UILabel *dot = NRMLabel(NRMLinkFont(), UIColor.tertiaryLabelColor, 1);
+        UILabel *dot = NRMLabel(NRMLinkFont(), NRMTertiaryText(), 1);
         dot.text = @"·";
         dot.textAlignment = NSTextAlignmentCenter;
         [dots addObject:dot];
@@ -1666,9 +1715,9 @@ static NSString *NRMDiagnosticLine(void) {
     for (NSUInteger i = 0; i < self.linkButtons.count; i++) {
         UIButton *button = self.linkButtons[i];
         NSAttributedString *title = [[NSAttributedString alloc] initWithString:titles[i] attributes:@{
-            NSFontAttributeName: NRMLinkFont(), NSForegroundColorAttributeName: NRMAccent() }];
+            NSFontAttributeName: NRMLinkFont(), NSForegroundColorAttributeName: NRMInk(NRMAccent()) }];
         [button setAttributedTitle:title forState:UIControlStateNormal];
-        button.tintColor = NRMAccent();
+        button.tintColor = NRMInk(NRMAccent());
     }
     for (UILabel *dot in self.dots) dot.font = NRMLinkFont();
     [super reloadFromModel];

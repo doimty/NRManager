@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.9 (dark mode legibility)
+
+- Settings, dark mode: text and glyphs on tinted or glass surfaces (selected bands, selected SIM, Apply, All/None, refresh, 5G/4G/status chips, Restore default, footer links) are lifted to at least 4.5:1; tertiary text goes from 30% to 50%; the indigo/teal glow is fainter, cards get a steadier fill and a 16% rim. Light mode and layout are unchanged.
+  设置页深色模式：选中频段、选中 SIM、应用、全选/全不选、刷新、5G/4G/状态标签、恢复默认、页脚链接等着色文字提亮到 4.5:1 以上；三级文字由 30% 提到 50%；光晕减弱，卡片底色更稳、描边 16%。浅色模式和布局不变。
+- Settings: alerts use a custom glass card matching the page (22pt corners, capsule buttons, red warning symbol for destructive actions, tap outside = cancel, never confirm) instead of the system alert.
+  设置页：弹窗改为与页面一致的玻璃卡片（22pt 圆角、胶囊按钮，危险操作显示红色警示图标，点背景等于取消，不会误触确认），不再用系统弹窗。
+
 ## 2.0.8 (diagnostic log build)
 
 - Fix: the Control Center tiles and Settings now write their log to /var/tmp/com.doimty.nrmanager.ui.log (2.0.7 only sent it to the system log; the daemon's log is root-owned).

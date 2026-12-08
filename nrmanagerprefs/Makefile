@@ -6,7 +6,7 @@ VERSION := $(shell grep '^Version:' ../control | cut -d: -f2- | tr -d ' ')
 
 BUNDLE_NAME = NRManagerPrefs
 
-NRManagerPrefs_FILES = NRMRootListController.m NRMCells.m \
+NRManagerPrefs_FILES = NRMRootListController.m NRMCells.m NRMAlertController.m \
 	../Shared/NRMCore.c ../Shared/NRMPaths.m ../Shared/NRMTelephony.m \
 	../Shared/NRMServing.m ../Shared/NRMEngine.m
 NRManagerPrefs_INSTALL_PATH = /Library/PreferenceBundles

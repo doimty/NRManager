@@ -1,5 +1,6 @@
 #import "NRMRootListController.h"
 #import "NRMCells.h"
+#import "NRMAlertController.h"
 
 #import "../Shared/NRMPaths.h"
 #import "../Shared/NRMServing.h"
@@ -555,17 +556,17 @@ static void NRMStateChangedCallback(CFNotificationCenterRef center, void *observ
 
 - (void)presentAlertTitle:(NSString *)title message:(NSString *)message
                   confirm:(NSString *)confirm destructive:(BOOL)destructive action:(void (^)(void))action {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message
-        preferredStyle:UIAlertControllerStyleAlert];
+    NRMAlertController *alert = [NRMAlertController alertWithTitle:title message:message];
     if (action) {
-        [alert addAction:[UIAlertAction actionWithTitle:NRMLocalized(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-        [alert addAction:[UIAlertAction actionWithTitle:confirm
-            style:destructive ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault
-            handler:^(UIAlertAction *a) { action(); }]];
+        [alert addActionWithTitle:NRMLocalized(@"Cancel") style:NRMAlertActionStyleCancel handler:nil];
+        [alert addActionWithTitle:confirm
+                            style:destructive ? NRMAlertActionStyleDestructive : NRMAlertActionStyleDefault
+                          handler:action];
+        if (destructive) alert.symbolName = @"exclamationmark.triangle.fill";
     } else {
-        [alert addAction:[UIAlertAction actionWithTitle:NRMLocalized(@"OK") style:UIAlertActionStyleDefault handler:nil]];
+        [alert addActionWithTitle:NRMLocalized(@"OK") style:NRMAlertActionStyleCancel handler:nil];
     }
-    [self presentViewController:alert animated:YES completion:nil];
+    [alert presentFromViewController:self];
 }
 
 - (NSString *)messageForResult:(NSDictionary *)result {
