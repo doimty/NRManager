@@ -157,8 +157,8 @@ static Class NRMCellClassForKind(NSString *kind) {
     NSString *suite = [NSBundle bundleForClass:self.class].bundleIdentifier ?: @"com.doimty.nrmanager.prefs";
     self.uiDefaults = [[NSUserDefaults alloc] initWithSuiteName:suite] ?: NSUserDefaults.standardUserDefaults;
     self.collapsed = [NSMutableDictionary dictionary];
-    // LTE is the risky one, so it starts folded; About is reference material.
-    NSDictionary *defaults = @{ NRMSectionNR: @NO, NRMSectionLTE: @YES, NRMSectionAbout: @YES };
+    // LTE is the risky one, so it starts folded.
+    NSDictionary *defaults = @{ NRMSectionNR: @NO, NRMSectionLTE: @YES };
     for (NSString *kind in defaults) {
         id stored = [self.uiDefaults objectForKey:[@"collapsed." stringByAppendingString:kind]];
         self.collapsed[kind] = [stored isKindOfClass:NSNumber.class] ? stored : defaults[kind];

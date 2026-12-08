@@ -5,6 +5,7 @@
 @end
 
 #import <QuartzCore/QuartzCore.h>
+#import <sys/utsname.h>
 
 #import "../Shared/NRMCore.h"
 #import "../Shared/NRMServing.h"
@@ -1485,158 +1486,227 @@ static NRMGridMetrics NRMGridMetricsFor(CGFloat cardWidth, NSUInteger count) {
 
 @end
 
-#pragma mark - About
+#pragma mark - Footer (safety note + colophon)
+
+// No card: About is reference material, so it closes the page as a footer.
+// The safety note sits right under the Apply card, where the user decides;
+// the colophon (name, version, author, links) is centred at the very end.
+// The hero/header card is gone, so the version lives here, once.
+
+static const CGFloat NRMNoteTop = 2.0;          // + action card inset + section gap ~ 9 pt under the card
+static const CGFloat NRMColophonGap = 32.0;     // one step past the 20 pt section rhythm: end of content
+static const CGFloat NRMColophonBottom = 24.0;
+static const CGFloat NRMLinkHitHeight = 44.0;
+static NSString *const NRMRepoURL = @"https://doimty.github.io/";
+
+static UIFont *NRMCaptionFont(void) { return NRMFont(UIFontTextStyleCaption1, 12, UIFontWeightRegular); }
+static UIFont *NRMLinkFont(void) { return NRMFont(UIFontTextStyleFootnote, 13, UIFontWeightMedium); }
+
+static NSAttributedString *NRMSafetyNote(UITraitCollection *traits) {
+    UIFont *font = NRMFootnoteFont();
+    UIColor *color = [UIColor.secondaryLabelColor resolvedColorWithTraitCollection:traits];
+    NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
+    paragraph.lineSpacing = 3.0;
+    NSDictionary *attributes = @{ NSFontAttributeName: font, NSForegroundColorAttributeName: color,
+                                  NSParagraphStyleAttributeName: paragraph };
+    NSMutableAttributedString *text = [NSMutableAttributedString new];
+    UIImage *shield = [NRMSymbol(@"checkmark.shield.fill", 12, UIImageSymbolWeightRegular)
+        imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal];
+    if (shield) {
+        NSTextAttachment *attachment = [NSTextAttachment new];
+        attachment.image = shield;
+        CGFloat y = floor((font.capHeight - shield.size.height) / 2.0);
+        attachment.bounds = CGRectMake(0, y, shield.size.width, shield.size.height);
+        [text appendAttributedString:[NSAttributedString attributedStringWithAttachment:attachment]];
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:@" " attributes:attributes]];
+    }
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:
+        NRMLocalized(@"Only narrows bands iOS already enables, never adds any. Original band tables are saved on first apply, can be restored anytime, and are restored automatically on uninstall.")
+        attributes:attributes]];
+    [text addAttributes:@{ NSParagraphStyleAttributeName: paragraph } range:NSMakeRange(0, text.length)];
+    return text;
+}
+
+static CGFloat NRMAttributedHeight(NSAttributedString *text, CGFloat width) {
+    if (text.length == 0 || width <= 0) return 0;
+    CGRect rect = [text boundingRectWithSize:CGSizeMake(width, CGFLOAT_MAX)
+        options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading context:nil];
+    return ceil(rect.size.height);
+}
+
+static NSString *NRMByline(void) {
+    return [NSString stringWithFormat:NRMLocalized(@"NR Manager %@ · by doimty"), @NRM_VERSION];
+}
+
+static NSString *NRMDiagnosticLine(void) {
+    struct utsname info;
+    uname(&info);
+#if NRM_SCHEME_ROOTLESS
+    NSString *scheme = @"rootless";
+#else
+    NSString *scheme = @"roothide";
+#endif
+    return [NSString stringWithFormat:@"NR Manager %s · %@ · iOS %@ · %s", NRM_VERSION, scheme,
+        UIDevice.currentDevice.systemVersion, info.machine];
+}
 
 @interface NRMAboutCell ()
-@property (nonatomic, strong) NRMFoldHeader *foldHeader;
-@property (nonatomic, strong) UILabel *headingLabel;
-@property (nonatomic, strong) NRMChip *versionChip;
-@property (nonatomic, strong) NSArray<NRMPressable *> *linkRows;
-@property (nonatomic, strong) NSArray<UIImageView *> *linkIcons;
-@property (nonatomic, strong) NSArray<UILabel *> *linkTitles;
-@property (nonatomic, strong) NSArray<UILabel *> *linkValues;
-@property (nonatomic, strong) NSArray<UIImageView *> *linkArrows;
 @property (nonatomic, strong) UILabel *noteLabel;
+@property (nonatomic, strong) UILabel *bylineLabel;
+@property (nonatomic, strong) UIControl *bylineHit;
+@property (nonatomic, strong) NSArray<UIButton *> *linkButtons;
+@property (nonatomic, strong) NSArray<UILabel *> *dots;
 @end
 
 @implementation NRMAboutCell
 
-/// symbol, title key, shown value, URL
-+ (NSArray<NSArray<NSString *> *> *)links {
-    return @[
-        @[ @"shippingbox.fill", @"Jailbreak source", @"doimty.github.io", @"https://doimty.github.io/" ],
-        @[ @"person.crop.circle.fill", @"Author", @"doimty", @"https://github.com/doimty" ],
-        @[ @"chevron.left.forwardslash.chevron.right", @"Source code", @"github.com/doimty/NRManager", @"https://github.com/doimty/NRManager" ],
-    ];
+- (BOOL)drawsCard {
+    return NO;
 }
 
-+ (NSString *)note {
-    return NRMLocalized(@"NR Manager only narrows the bands iOS already enables; it never adds one. Each SIM's original table is saved on the first apply and can be restored at any time; uninstalling restores it too.");
+/// Footer width the text wraps in: aligned with the text inside the cards.
++ (CGFloat)textWidthForRowWidth:(CGFloat)width {
+    return MAX(0.0, width - (NRMCardInsetX + NRMPad) * 2);
 }
 
-+ (CGFloat)headerHeight {
-    return MAX(NRMLine(NRMTitleFont()), NRMChipHeight());
++ (CGFloat)heightForKind:(NSString *)kind width:(CGFloat)width model:(id<NRMPageModel>)model {
+    CGFloat note = NRMAttributedHeight(NRMSafetyNote(UITraitCollection.currentTraitCollection),
+                                       [self textWidthForRowWidth:width]);
+    return NRMNoteTop + note + NRMColophonGap + NRMLine(NRMCaptionFont()) + NRMLinkHitHeight + NRMColophonBottom;
 }
 
-+ (CGFloat)linkHeight {
-    return MAX(52.0, NRMLine(NRMBodyFont()) + NRMLine(NRMFootnoteFont()) + 16.0);
-}
-
-+ (CGFloat)cardHeightForKind:(NSString *)kind cardWidth:(CGFloat)cardWidth model:(id<NRMPageModel>)model {
-    CGFloat height = NRMPad + [self headerHeight];
-    if ([model isSectionCollapsed:kind]) return height + NRMPad;
-    NSUInteger n = [self links].count;
-    return height + NRMPad + n * [self linkHeight] + (n - 1) * NRMSpaceS + NRMSpaceM +
-        NRMTextHeight([self note], NRMFootnoteFont(), cardWidth - NRMPad * 2) + NRMPad;
+- (UIButton *)linkButtonWithTag:(NSInteger)tag {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.tag = tag;
+    if (tag == 1) {
+        __weak typeof(self) weakSelf = self;
+        UIAction *sileo = [UIAction actionWithTitle:NRMLocalized(@"Add to Sileo") image:NRMSymbol(@"plus.circle", 15, UIImageSymbolWeightRegular)
+            identifier:nil handler:^(__kindof UIAction *action) {
+                [weakSelf openURL:[@"sileo://source/" stringByAppendingString:NRMRepoURL] fallback:NRMRepoURL];
+            }];
+        UIAction *zebra = [UIAction actionWithTitle:NRMLocalized(@"Add to Zebra") image:NRMSymbol(@"plus.circle", 15, UIImageSymbolWeightRegular)
+            identifier:nil handler:^(__kindof UIAction *action) {
+                [weakSelf openURL:[@"zbra://sources/add/" stringByAppendingString:NRMRepoURL] fallback:NRMRepoURL];
+            }];
+        UIAction *safari = [UIAction actionWithTitle:NRMLocalized(@"Open in Safari") image:NRMSymbol(@"safari", 15, UIImageSymbolWeightRegular)
+            identifier:nil handler:^(__kindof UIAction *action) {
+                [weakSelf openURL:NRMRepoURL fallback:nil];
+            }];
+        UIAction *copy = [UIAction actionWithTitle:NRMLocalized(@"Copy URL") image:NRMSymbol(@"doc.on.doc", 15, UIImageSymbolWeightRegular)
+            identifier:nil handler:^(__kindof UIAction *action) {
+                UIPasteboard.generalPasteboard.string = NRMRepoURL;
+            }];
+        button.menu = [UIMenu menuWithTitle:NRMRepoURL children:@[ sileo, zebra, safari, copy ]];
+        button.showsMenuAsPrimaryAction = YES;
+    } else {
+        [button addTarget:self action:@selector(linkTapped:) forControlEvents:UIControlEventTouchUpInside];
+    }
+    return button;
 }
 
 - (void)setupContent {
-    self.foldHeader = [NRMFoldHeader new];
-    [self.foldHeader addTarget:self action:@selector(foldTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.headingLabel = NRMLabel(NRMTitleFont(), UIColor.labelColor, 1);
-    self.versionChip = [NRMChip new];
     self.noteLabel = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 0);
-    NSMutableArray *rows = [NSMutableArray array], *icons = [NSMutableArray array], *titles = [NSMutableArray array],
-                   *values = [NSMutableArray array], *arrows = [NSMutableArray array];
-    NSArray *links = [NRMAboutCell links];
-    for (NSUInteger i = 0; i < links.count; i++) {
-        NRMPressable *row = [NRMPressable new];
-        row.tag = (NSInteger)i;
-        row.layer.cornerRadius = NRMInnerRadius;
-        row.layer.cornerCurve = kCACornerCurveContinuous;
-        [row addTarget:self action:@selector(linkTapped:) forControlEvents:UIControlEventTouchUpInside];
-        UIImageView *icon = [[UIImageView alloc] initWithImage:NRMSymbol(links[i][0], 15, UIImageSymbolWeightSemibold)];
-        icon.contentMode = UIViewContentModeCenter;
-        UILabel *title = NRMLabel(NRMBodyFont(), UIColor.labelColor, 1);
-        UILabel *value = NRMLabel(NRMFootnoteFont(), UIColor.secondaryLabelColor, 1);
-        UIImageView *arrow = [[UIImageView alloc] initWithImage:NRMSymbol(@"arrow.up.right", 12, UIImageSymbolWeightSemibold)];
-        arrow.contentMode = UIViewContentModeCenter;
-        arrow.tintColor = UIColor.tertiaryLabelColor;
-        for (UIView *view in @[ icon, title, value, arrow ]) {
-            view.userInteractionEnabled = NO;
-            [row addSubview:view];
+    self.bylineLabel = NRMLabel(NRMCaptionFont(), UIColor.secondaryLabelColor, 1);
+    self.bylineLabel.textAlignment = NSTextAlignmentCenter;
+    self.bylineHit = [UIControl new];
+    [self.bylineHit addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(bylineLongPressed:)]];
+    NSMutableArray *buttons = [NSMutableArray array], *dots = [NSMutableArray array];
+    for (NSInteger i = 0; i < 3; i++) [buttons addObject:[self linkButtonWithTag:i]];
+    for (NSInteger i = 0; i < 2; i++) {
+        UILabel *dot = NRMLabel(NRMLinkFont(), UIColor.tertiaryLabelColor, 1);
+        dot.text = @"·";
+        dot.textAlignment = NSTextAlignmentCenter;
+        [dots addObject:dot];
+    }
+    self.linkButtons = buttons;
+    self.dots = dots;
+    for (UIView *view in @[ self.noteLabel, self.bylineLabel, self.bylineHit ]) [self.contentView addSubview:view];
+    for (UIView *view in buttons) [self.contentView addSubview:view];
+    for (UIView *view in dots) [self.contentView addSubview:view];
+}
+
+- (NSArray<NSString *> *)linkTitles {
+    return @[ NRMLocalized(@"Source Code"), NRMLocalized(@"Add Repo"), NRMLocalized(@"Developer") ];
+}
+
+- (void)openURL:(NSString *)string fallback:(NSString *)fallback {
+    NSURL *url = [NSURL URLWithString:string];
+    if (!url) return;
+    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL ok) {
+        if (!ok && fallback.length) {
+            [UIApplication.sharedApplication openURL:[NSURL URLWithString:fallback] options:@{} completionHandler:nil];
         }
-        [rows addObject:row]; [icons addObject:icon]; [titles addObject:title]; [values addObject:value]; [arrows addObject:arrow];
-    }
-    self.linkRows = rows; self.linkIcons = icons; self.linkTitles = titles; self.linkValues = values; self.linkArrows = arrows;
-    for (UIView *view in @[ self.foldHeader, self.headingLabel, self.versionChip, self.noteLabel ]) {
-        [self.card addSubview:view];
-    }
-    for (UIView *view in rows) [self.card addSubview:view];
+    }];
 }
 
-- (void)setLinksHidden:(BOOL)collapsed {
-    for (UIView *view in self.linkRows) view.accessibilityElementsHidden = collapsed;
-    self.noteLabel.accessibilityElementsHidden = collapsed;
+- (void)linkTapped:(UIButton *)sender {
+    if (sender.tag == 0) [self.model openURLString:@"https://github.com/doimty/NRManager"];
+    else if (sender.tag == 2) [self.model openURLString:@"https://github.com/doimty"];
 }
 
-- (void)foldTapped {
-    [self.model toggleSectionCollapsed:self.kind];
-    BOOL collapsed = [self.model isSectionCollapsed:self.kind];
-    [self.foldHeader setCollapsed:collapsed animated:YES];
-    [self setLinksHidden:collapsed];
-}
-
-- (void)linkTapped:(UIControl *)sender {
-    NSArray *links = [NRMAboutCell links];
-    if (sender.tag >= 0 && sender.tag < (NSInteger)links.count) {
-        [self.model openURLString:links[sender.tag][3]];
-    }
+- (void)bylineLongPressed:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    UIPasteboard.generalPasteboard.string = NRMDiagnosticLine();
+    [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
+    NSString *previous = self.bylineLabel.text;
+    self.bylineLabel.text = NRMLocalized(@"Diagnostic info copied");
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        weakSelf.bylineLabel.text = previous ?: NRMByline();
+    });
 }
 
 - (void)reloadFromModel {
     UITraitCollection *traits = self.traitCollection;
-    BOOL collapsed = [self.model isSectionCollapsed:self.kind];
-    self.headingLabel.font = NRMTitleFont();
-    self.noteLabel.font = NRMFootnoteFont();
-    self.headingLabel.text = NRMLocalized(@"About");
-    [self.versionChip setText:[NSString stringWithFormat:NRMLocalized(@"Version %@"), @NRM_VERSION]
-                        color:UIColor.secondaryLabelColor traits:traits];
-    self.noteLabel.text = [NRMAboutCell note];
-    NSArray *links = [NRMAboutCell links];
-    for (NSUInteger i = 0; i < links.count; i++) {
-        self.linkTitles[i].font = NRMBodyFont();
-        self.linkValues[i].font = NRMFootnoteFont();
-        self.linkTitles[i].text = NRMLocalized(links[i][1]);
-        self.linkValues[i].text = links[i][2];
-        self.linkIcons[i].tintColor = NRMAccent();
-        self.linkRows[i].accessibilityLabel = [NSString stringWithFormat:@"%@, %@", self.linkTitles[i].text, links[i][2]];
-        NRMStyleGlass(self.linkRows[i], traits);
+    self.noteLabel.attributedText = NRMSafetyNote(traits);
+    self.bylineLabel.font = NRMCaptionFont();
+    self.bylineLabel.text = NRMByline();
+    self.bylineHit.accessibilityLabel = self.bylineLabel.text;
+    NSArray *titles = [self linkTitles];
+    for (NSUInteger i = 0; i < self.linkButtons.count; i++) {
+        UIButton *button = self.linkButtons[i];
+        NSAttributedString *title = [[NSAttributedString alloc] initWithString:titles[i] attributes:@{
+            NSFontAttributeName: NRMLinkFont(), NSForegroundColorAttributeName: NRMAccent() }];
+        [button setAttributedTitle:title forState:UIControlStateNormal];
+        button.tintColor = NRMAccent();
     }
-    self.foldHeader.accessibilityLabel = self.headingLabel.text;
-    [self.foldHeader setCollapsed:collapsed animated:NO];
-    [self setLinksHidden:collapsed];
+    for (UILabel *dot in self.dots) dot.font = NRMLinkFont();
     [super reloadFromModel];
 }
 
 - (void)layoutCardContent:(CGRect)bounds {
-    CGFloat width = bounds.size.width - NRMPad * 2;
-    CGFloat header = [NRMAboutCell headerHeight];
-    CGFloat right = bounds.size.width - NRMPad;
-    NRMPlace(self.foldHeader, CGRectMake(0, 0, bounds.size.width, NRMPad * 2 + header));
-    NRMPlace(self.foldHeader.chevron, CGRectMake(right - 16, NRMPad + floor((header - 20) / 2.0), 16, 20));
-    CGSize chip = [NRMChip sizeForText:self.versionChip.label.text ?: @""];
-    CGFloat chipRight = right - 16 - NRMSpaceM;
-    NRMPlace(self.versionChip, CGRectMake(chipRight - chip.width, NRMPad + floor((header - chip.height) / 2.0), chip.width, chip.height));
-    CGFloat titleLine = NRMLine(self.headingLabel.font);
-    NRMPlace(self.headingLabel, CGRectMake(NRMPad, NRMPad + floor((header - titleLine) / 2.0),
-        MAX(0.0, chipRight - chip.width - NRMSpaceS - NRMPad), titleLine));
-    CGFloat y = NRMPad + header + NRMPad;
-    CGFloat h = [NRMAboutCell linkHeight];
-    CGFloat textX = NRMSpaceM + 24 + NRMSpaceM;
-    CGFloat textW = MAX(0.0, width - textX - NRMSpaceM - 16 - NRMSpaceS);
-    for (NSUInteger i = 0; i < self.linkRows.count; i++) {
-        NRMPlace(self.linkRows[i], CGRectMake(NRMPad, y, width, h));
-        NRMPlace(self.linkIcons[i], CGRectMake(NRMSpaceM, 0, 24, h));
-        NRMPlace(self.linkArrows[i], CGRectMake(width - NRMSpaceM - 16, 0, 16, h));
-        CGFloat l1 = NRMLine(self.linkTitles[i].font), l2 = NRMLine(self.linkValues[i].font);
-        CGFloat top = floor((h - l1 - l2 - 2) / 2.0);
-        NRMPlace(self.linkTitles[i], CGRectMake(textX, top, textW, l1));
-        NRMPlace(self.linkValues[i], CGRectMake(textX, top + l1 + 2, textW, l2));
-        y += h + NRMSpaceS;
+    CGFloat x = NRMCardInsetX + NRMPad;
+    CGFloat width = [NRMAboutCell textWidthForRowWidth:bounds.size.width];
+    CGFloat noteHeight = NRMAttributedHeight(self.noteLabel.attributedText, width);
+    NRMPlace(self.noteLabel, CGRectMake(x, NRMNoteTop, width, noteHeight));
+    CGFloat y = NRMNoteTop + noteHeight + NRMColophonGap;
+    CGFloat line = NRMLine(NRMCaptionFont());
+    NRMPlace(self.bylineLabel, CGRectMake(x, y, width, line));
+    CGFloat bylineWidth = MIN(width, NRMTextWidth(self.bylineLabel.text, NRMCaptionFont()) + 16);
+    NRMPlace(self.bylineHit, CGRectMake(floor((bounds.size.width - bylineWidth) / 2.0), y - 8, bylineWidth, line + 16));
+    y += line;
+    // Links row, centred: Source Code · Add Repo · Developer, each with a 44 pt hit area.
+    CGFloat dotWidth = NRMTextWidth(@"·", NRMLinkFont());
+    CGFloat spacing = 8.0;
+    NSMutableArray<NSNumber *> *widths = [NSMutableArray array];
+    CGFloat total = 0;
+    NSArray *titles = [self linkTitles];
+    for (NSUInteger i = 0; i < self.linkButtons.count; i++) {
+        CGFloat w = NRMTextWidth(titles[i], NRMLinkFont()) + 8;
+        [widths addObject:@(w)];
+        total += w;
     }
-    y += NRMSpaceM - NRMSpaceS;
-    NRMPlace(self.noteLabel, CGRectMake(NRMPad, y, width, NRMTextHeight(self.noteLabel.text, self.noteLabel.font, width)));
+    total += self.dots.count * (dotWidth + spacing * 2);
+    CGFloat cx = floor((bounds.size.width - total) / 2.0);
+    for (NSUInteger i = 0; i < self.linkButtons.count; i++) {
+        CGFloat w = widths[i].doubleValue;
+        NRMPlace(self.linkButtons[i], CGRectMake(cx, y, w, NRMLinkHitHeight));
+        cx += w;
+        if (i < self.dots.count) {
+            NRMPlace(self.dots[i], CGRectMake(cx + spacing, y, dotWidth, NRMLinkHitHeight));
+            cx += dotWidth + spacing * 2;
+        }
+    }
 }
 
 @end

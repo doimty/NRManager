@@ -1,7 +1,6 @@
 "%lu of %lu selected" = "%lu of %lu selected";
 "5G & 4G band control, per SIM" = "5G & 4G band control, per SIM";
 "5G will be turned off for this SIM." = "5G will be turned off for this SIM.";
-"About" = "About";
 "All" = "All";
 "All selected = 5G untouched. None selected = 5G off for this SIM." = "All selected = 5G untouched. None selected = 5G off for this SIM.";
 "All selected = LTE untouched. Keep at least one band." = "All selected = LTE untouched. Keep at least one band.";
@@ -26,7 +25,6 @@
 "Keep at least one LTE band" = "Keep at least one LTE band";
 "Limiting LTE can leave you without service where those bands are not deployed." = "Limiting LTE can leave you without service where those bands are not deployed.";
 "Live status" = "Live status";
-"NR Manager only narrows the bands iOS already enables; it never adds one. Each SIM's original table is saved on the first apply and can be restored at any time; uninstalling restores it too." = "NR Manager only narrows the bands iOS already enables; it never adds one. Each SIM's original table is saved on the first apply and can be restored at any time; uninstalling restores it too.";
 "Needs restore" = "Needs restore";
 "No SIM card found." = "No SIM card found.";
 "No selectable band reported for this SIM." = "No selectable band reported for this SIM.";
@@ -79,6 +77,14 @@
 "iOS reset the band table (reboot or carrier update). The daemon re-applies it automatically, or tap Apply." = "iOS reset the band table (reboot or carrier update). The daemon re-applies it automatically, or tap Apply.";
 "in use" = "in use";
 
-"Jailbreak source" = "Jailbreak source";
-"Author" = "Author";
-"Source code" = "Source code";
+/* Footer */
+"Only narrows bands iOS already enables, never adds any. Original band tables are saved on first apply, can be restored anytime, and are restored automatically on uninstall." = "Only narrows bands iOS already enables, never adds any. Original band tables are saved on first apply, can be restored anytime, and are restored automatically on uninstall.";
+"NR Manager %@ · by doimty" = "NR Manager %@ · by doimty";
+"Source Code" = "Source Code";
+"Add Repo" = "Add Repo";
+"Developer" = "Developer";
+"Add to Sileo" = "Add to Sileo";
+"Add to Zebra" = "Add to Zebra";
+"Open in Safari" = "Open in Safari";
+"Copy URL" = "Copy URL";
+"Diagnostic info copied" = "Diagnostic info copied";

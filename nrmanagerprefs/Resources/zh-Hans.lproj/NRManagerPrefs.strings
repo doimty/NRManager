@@ -1,7 +1,6 @@
 "%lu of %lu selected" = "已选 %lu / %lu";
 "5G & 4G band control, per SIM" = "按 SIM 卡管理 5G / 4G 频段";
 "5G will be turned off for this SIM." = "这张卡的 5G 将被关闭。";
-"About" = "关于";
 "All" = "全选";
 "All selected = 5G untouched. None selected = 5G off for this SIM." = "全选 = 不限制 5G；全部取消 = 关闭这张卡的 5G。";
 "All selected = LTE untouched. Keep at least one band." = "全选 = 不限制 4G；至少保留一个频段。";
@@ -26,7 +25,6 @@
 "Keep at least one LTE band" = "请至少保留一个 LTE 频段";
 "Limiting LTE can leave you without service where those bands are not deployed." = "限制 LTE 后，在未部署所选频段的地方可能无服务。";
 "Live status" = "实时状态";
-"NR Manager only narrows the bands iOS already enables; it never adds one. Each SIM's original table is saved on the first apply and can be restored at any time; uninstalling restores it too." = "NR Manager 只会缩小 iOS 已启用的频段，绝不会新增频段。每张卡的原始频段表在首次应用时保存，可随时恢复；卸载时也会自动恢复。";
 "Needs restore" = "需要恢复";
 "No SIM card found." = "未找到 SIM 卡。";
 "No selectable band reported for this SIM." = "这张卡没有可选择的频段。";
@@ -79,6 +77,14 @@
 "iOS reset the band table (reboot or carrier update). The daemon re-applies it automatically, or tap Apply." = "频段表被 iOS 还原（重启或运营商更新）。守护进程会自动重新应用，也可点按“应用”。";
 "in use" = "使用中";
 
-"Jailbreak source" = "越狱源";
-"Author" = "作者";
-"Source code" = "仓库";
+/* Footer */
+"Only narrows bands iOS already enables, never adds any. Original band tables are saved on first apply, can be restored anytime, and are restored automatically on uninstall." = "只会缩小 iOS 已启用的频段，不会新增。原始频段表在首次应用时保存，可随时恢复，卸载时自动恢复。";
+"NR Manager %@ · by doimty" = "NR Manager %@ · 由 doimty 开发";
+"Source Code" = "源代码";
+"Add Repo" = "软件源";
+"Developer" = "开发者";
+"Add to Sileo" = "添加到 Sileo";
+"Add to Zebra" = "添加到 Zebra";
+"Open in Safari" = "在 Safari 中打开";
+"Copy URL" = "拷贝地址";
+"Diagnostic info copied" = "已拷贝诊断信息";

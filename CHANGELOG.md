@@ -6,6 +6,8 @@
   修复：控制中心按钮和设置页的日志写入 com.doimty.nrmanager.ui.log（2.0.7 没写进文件）。
 - UI: the data-SIM tile draws 卡1/卡2 in the default system font; the band tile goes back to the 1.x look: orange text in the regular system font, always drawn unselected.
   界面：数据卡按钮改用系统默认字体；频段按钮恢复 1.x 的橙色系统字体，并始终显示为未按下状态。
+- Settings: the About card is gone. The safety note now sits under the Apply card with a shield; the page ends with a centred footer: "NR Manager 2.0.8 · by doimty" and Source Code · Add Repo · Developer. Add Repo offers Sileo, Zebra, Safari or Copy URL. Long-press the byline to copy a diagnostic line (version, scheme, iOS, model).
+  设置页：去掉“关于”卡片。安全说明移到“应用”卡片下方（带盾牌图标）；页底居中显示“NR Manager 2.0.8 · 由 doimty 开发”和“源代码 · 软件源 · 开发者”，“软件源”可选添加到 Sileo / Zebra、在 Safari 中打开或拷贝地址；长按署名拷贝诊断信息。
 - Data SIM tile redesigned as a menu module (same family as the insulation tile): system cellular antenna glyph with a 1/2 badge (SIM 2 lit orange); tap switches; long press opens "Cellular Data" with each SIM's name and its network (5G n78 / 4G B3), the data SIM checked; tapping a row switches in place; failures show the reason in the row for 3 s instead of an alert. Timeouts 3 s call + 4 s confirm. Phone numbers are no longer logged.
   数据卡按钮改为菜单模块（与 insulation 同款）：系统蜂窝天线图标加 1/2 角标（卡 2 点亮为橙色），单击切换；长按展开“蜂窝数据”，每行显示卡名和网络（5G n78 / 4G B3），当前数据卡打勾，点选即切换；失败不弹窗，该行副标题显示原因 3 秒。日志不再记录电话号码。
 - Install: routine install/uninstall notes are no longer printed (package managers show them in red); warnings still are.
