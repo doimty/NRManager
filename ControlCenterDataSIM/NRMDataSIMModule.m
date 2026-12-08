@@ -59,33 +59,34 @@ static NSInteger NRMSlotFromIdentifier(id identifier) {
 
 // SIM outline (top-right corner cut) with the number knocked out. Template
 // image: Control Center tints it with glyphColor / selectedGlyphColor.
+// The system cellular-data antenna with the slot number in a badge at the
+// bottom right (the badge is separated from the antenna by a cut-out ring).
 static UIImage *NRMSimGlyph(NSString *mark) {
-    CGSize size = CGSizeMake(22, 28);
+    CGSize size = CGSizeMake(30, 28);
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightSemibold];
+    UIImage *antenna = [[UIImage systemImageNamed:@"antenna.radiowaves.left.and.right" withConfiguration:config] imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
     UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        CGFloat cut = 7, r = 3.5, w = size.width, h = size.height;
-        UIBezierPath *path = [UIBezierPath bezierPath];
-        [path moveToPoint:CGPointMake(r, 0)];
-        [path addLineToPoint:CGPointMake(w - cut, 0)];
-        [path addLineToPoint:CGPointMake(w, cut)];
-        [path addLineToPoint:CGPointMake(w, h - r)];
-        [path addArcWithCenter:CGPointMake(w - r, h - r) radius:r startAngle:0 endAngle:M_PI_2 clockwise:YES];
-        [path addLineToPoint:CGPointMake(r, h)];
-        [path addArcWithCenter:CGPointMake(r, h - r) radius:r startAngle:M_PI_2 endAngle:M_PI clockwise:YES];
-        [path addLineToPoint:CGPointMake(0, r)];
-        [path addArcWithCenter:CGPointMake(r, r) radius:r startAngle:M_PI endAngle:1.5 * M_PI clockwise:YES];
-        [path closePath];
-        [UIColor.whiteColor setFill];
-        [path fill];
-        if (mark.length) {
-            NSDictionary *attributes = @{
-                NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightBold],
-                NSForegroundColorAttributeName: UIColor.whiteColor,
-            };
-            CGSize text = [mark sizeWithAttributes:attributes];
-            CGContextSetBlendMode(context.CGContext, kCGBlendModeDestinationOut);
-            [mark drawAtPoint:CGPointMake((w - text.width) / 2.0, (h - text.height) / 2.0 + 1) withAttributes:attributes];
+        CGContextRef cg = context.CGContext;
+        if (antenna) {
+            CGSize a = antenna.size;
+            [antenna drawInRect:CGRectMake((size.width - a.width) / 2.0, (size.height - a.height) / 2.0 - 1, a.width, a.height)];
         }
+        if (!mark.length) return;
+        CGFloat r = 6.5, gap = 1.5;
+        CGPoint c = CGPointMake(size.width - r, size.height - r);
+        CGContextSetBlendMode(cg, kCGBlendModeClear);
+        CGContextFillEllipseInRect(cg, CGRectMake(c.x - r - gap, c.y - r - gap, 2 * (r + gap), 2 * (r + gap)));
+        CGContextSetBlendMode(cg, kCGBlendModeNormal);
+        [UIColor.whiteColor setFill];
+        CGContextFillEllipseInRect(cg, CGRectMake(c.x - r, c.y - r, 2 * r, 2 * r));
+        NSDictionary *attributes = @{
+            NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightBold],
+            NSForegroundColorAttributeName: UIColor.whiteColor,
+        };
+        CGSize text = [mark sizeWithAttributes:attributes];
+        CGContextSetBlendMode(cg, kCGBlendModeDestinationOut);
+        [mark drawAtPoint:CGPointMake(c.x - text.width / 2.0, c.y - text.height / 2.0) withAttributes:attributes];
     }];
     return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
